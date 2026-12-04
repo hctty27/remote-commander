@@ -180,3 +180,7 @@ The development admin page includes explicit account read-grant/revoke forms and
 ## Release gates
 
 The CI workflow now builds and smoke-tests the control-plane container using an isolated PostgreSQL container. Tagged main commits publish versioned agent artifacts and GHCR server images after checks pass. The release overlay requires an explicitly pinned image. See docs/release-checklist.md for remaining production gates. No automatic server deployment occurs.
+
+## Production administrator identity
+
+Production now requires ADMIN_OAUTH_SUBJECTS and rejects a shared ADMIN_API_TOKEN. Admin access tokens require a separate /admin audience and admin:manage scope. See docs/admin-auth.md. The page still requires a manually obtained token; provider setup and interactive login remain pending. Review metadata is available through an independently authorized reviewer token; decision and execution are not enabled.

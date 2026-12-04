@@ -19,3 +19,5 @@ Production configuration rejects static MCP authentication. Until a trusted auth
 ## Account-scoped device read grants
 
 OAuth introspection must return a nonempty stable subject (sub). Authorization uses the configured issuer and exact subject; no email/name matching. Accounts without grants see no devices. Grant or revoke via the administrator-only PUT or DELETE /api/access-grants using JSON with subject and device_id; return 204 on success. Grant is read-only and bound to the current device credential generation. Revoked/re-paired devices require fresh grants. Admin token is distinct from MCP tokens. Static local development MCP authentication remains unrestricted for testing. Native OAuth login and account UI are not yet implemented.
+
+Production administrators are now configured via ADMIN_OAUTH_SUBJECTS and separate /admin audience with admin:manage scope; ADMIN_API_TOKEN must be empty. See docs/admin-auth.md. Shared admin tokens are available only in development. Interactive provider login and real client validation are still pending.

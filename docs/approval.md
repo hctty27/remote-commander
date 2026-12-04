@@ -13,3 +13,5 @@ Migration 0004 adds durable approval state. Atomic conditional updates bind exac
 ## Named reviewer metadata API
 
 GET /api/approval-review?limit=50 is disabled unless APPROVAL_REVIEWER_SUBJECTS contains explicit subjects and OAuth is configured. Tokens must have exact issuer, expiry, active state, audience PUBLIC_BASE_URL + /api/approval-review, and approvals:review scope. Ordinary MCP tokens and the legacy admin bearer are not accepted as review credentials. The response contains metadata only, not argument bytes or fingerprints. Successful/failed repository reads are audited with the authenticated reviewer subject; audit failures block the response. No approval mutation endpoint is enabled: secure exact argument presentation and current permission revalidation remain prerequisites. Configure the separate audience and scope in the identity provider before testing. This is an API foundation, not an interactive login or complete review UI.
+
+The admin page now has a read-only approval metadata pane using the separate reviewer access token. It deliberately does not display or approve unknown operation arguments.

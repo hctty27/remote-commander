@@ -6,7 +6,7 @@ Plan: run a pinned supported Keycloak image using a separate PostgreSQL database
 
 Remote Commander keeps the existing resource server contract: exact audience https://remote-commander.hcsi.cc/mcp, devices:read scope, stable sub, active token introspection via TLS with a dedicated confidential client. Keycloak versions with introspection audience checking need that client included in aud as well; do not weaken the Remote Commander resource check. Verify exact issuer and discovery metadata, token audience, subject, scope, and denied cases. Actual configuration and compatibility tests with ChatGPT/Claude are required before any public deployment.
 
-Admin API still uses a separate administrator token. Migrating the admin UI to user sessions with RBAC, CSRF protection, MFA and named audit actors is pending.
+Production Admin API uses separate OAuth audience /admin, admin:manage scope and explicit administrator subjects. Named audit actors are recorded. Interactive admin sessions, MFA configuration and real provider verification remain pending.
 
 Keycloak's official MCP guide currently labels RFC 8707 resource indicators experimental. Treat this as a compatibility gate, not a confirmed production capability. Validate against a pinned version and real clients before enabling public access.
 
