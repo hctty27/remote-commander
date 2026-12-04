@@ -267,11 +267,16 @@ def run():
             require(status == 200, f"resource client introspection failed: HTTP {status}")
             claims = json.loads(raw)
             audience = claims.get("aud")
-            require(claims.get("active") is True and claims.get("iss") == ISSUER and
-                    (audience == RESOURCE or isinstance(audience, list) and RESOURCE in audience) and
-                    isinstance(claims.get("sub"), str) and bool(claims["sub"]) and
-                    "devices:read" in claims.get("scope", "").split() and claims.get("exp", 0) > time.time(),
-                    "provider claims violate Remote Commander policy")
+            checks = {
+                "active": claims.get("active") is True,
+                "issuer": claims.get("iss") == ISSUER,
+                "audience": audience == RESOURCE or isinstance(audience, list) and RESOURCE in audience,
+                "subject": isinstance(claims.get("sub"), str) and bool(claims["sub"]),
+                "scope": isinstance(claims.get("scope"), str) and "devices:read" in claims["scope"].split(),
+                "expiry": isinstance(claims.get("exp"), (int, float)) and claims["exp"] > time.time(),
+            }
+            print("Provider claim checks: " + ", ".join(f"{key}={'PASS' if ok else 'FAIL'}" for key, ok in checks.items()), flush=True)
+            require(all(checks.values()), "provider claims violate Remote Commander policy")
             print("PASS: real authorization code + S256 + resource audience + introspection", flush=True)
 
             # Check the actual Go middleware, not just a duplicate assertion.

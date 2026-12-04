@@ -22,6 +22,7 @@ type Server struct {
 	devices     *device.Registry
 	identities  IdentityStore
 	persistence Persistence
+	webSessions webSessionStore
 	rpcSessions sync.Map // session ID -> *rpc.Session
 }
 
@@ -48,6 +49,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/", s.handleRoot)
 	mux.HandleFunc("/healthz", s.handleHealth)
 	mux.HandleFunc("/readyz", s.handleReady)
+	if s.cfg.WebClientID!="" {
+		mux.HandleFunc("/login",s.handleWebLogin)
+		mux.HandleFunc("/auth/callback",s.handleWebCallback)
+		mux.HandleFunc("/logout",s.handleWebLogout)
+		mux.HandleFunc("/api/session",s.handleWebSession)
+	}
 	mux.HandleFunc("/admin", s.handleAdminPage)
 	mux.HandleFunc("/pair", s.handlePairPage)
 	mux.Handle("/mcp", s.requireMCPOrigin(s.mcpAuthorization(s.newMCPHandler())))

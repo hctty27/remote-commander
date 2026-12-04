@@ -17,6 +17,10 @@ type Config struct {
 	OAuthIntrospectionURL string
 	OAuthClientID string
 	OAuthClientSecret string
+	WebAuthorizationURL string
+	WebTokenURL string
+	WebClientID string
+	WebClientSecret string
 	ApprovalReviewerSubjects []string
 	AdminSubjects []string
 	MCPAccessToken         string
@@ -35,6 +39,10 @@ func Load() (Config, error) {
 		OAuthIntrospectionURL: strings.TrimSpace(os.Getenv("OAUTH_INTROSPECTION_URL")),
 		OAuthClientID: strings.TrimSpace(os.Getenv("OAUTH_INTROSPECTION_CLIENT_ID")),
 		OAuthClientSecret: os.Getenv("OAUTH_INTROSPECTION_CLIENT_SECRET"),
+		WebAuthorizationURL: strings.TrimSpace(os.Getenv("WEB_OAUTH_AUTHORIZATION_URL")),
+		WebTokenURL: strings.TrimSpace(os.Getenv("WEB_OAUTH_TOKEN_URL")),
+		WebClientID: strings.TrimSpace(os.Getenv("WEB_OAUTH_CLIENT_ID")),
+		WebClientSecret: os.Getenv("WEB_OAUTH_CLIENT_SECRET"),
 		ApprovalReviewerSubjects: strings.Fields(os.Getenv("APPROVAL_REVIEWER_SUBJECTS")),
 		AdminSubjects: strings.Fields(os.Getenv("ADMIN_OAUTH_SUBJECTS")),
 		MCPAccessToken:          strings.TrimSpace(os.Getenv("MCP_ACCESS_TOKEN")),
@@ -112,6 +120,12 @@ func (c Config) Validate() error {
 	publicURL, err := url.ParseRequestURI(c.PublicBaseURL)
 	if err != nil || publicURL.Host == "" || publicURL.User != nil || publicURL.RawQuery != "" || publicURL.Fragment != "" || (publicURL.Path != "" && publicURL.Path != "/") || (publicURL.Scheme != "http" && publicURL.Scheme != "https") {
 		return fmt.Errorf("PUBLIC_BASE_URL must be an absolute http or https URL")
+	}
+	if c.WebAuthorizationURL!=""||c.WebTokenURL!=""||c.WebClientID!=""||c.WebClientSecret!="" {
+		if c.OAuthIssuer==""||publicURL.Scheme!="https"||c.WebClientID==""||c.WebClientSecret==""||c.WebClientID==c.OAuthClientID{return fmt.Errorf("web login requires HTTPS, OAuth and a distinct confidential web client")}
+		for _,raw:=range []string{c.WebAuthorizationURL,c.WebTokenURL}{
+			u,e:=url.Parse(raw);if e!=nil||u.Scheme!="https"||u.Hostname()==""||u.User!=nil||u.Fragment!=""||u.RawQuery!=""||u.ForceQuery||u.Opaque!=""{return fmt.Errorf("web OAuth endpoints must be absolute HTTPS URLs without credentials, query or fragment")}
+		}
 	}
 	if c.Environment == "production" {
 		if publicURL.Scheme != "https" {
