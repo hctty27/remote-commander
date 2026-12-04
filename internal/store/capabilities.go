@@ -53,3 +53,23 @@ func(p *Postgres) HasDeviceCapabilityGeneration(ctx context.Context,issuer,subje
  )`,id,generation,issuer,subject,capability).Scan(&ok)
  return ok,err
 }
+
+type DeviceCapabilities struct {
+ DeviceRead bool `json:"device_read"`
+ Capabilities []string `json:"capabilities"`
+}
+
+// Return only current grants; an offline device retains its permissions.
+// Credential hashes and other account data are deliberately excluded.
+func(p *Postgres) GetDeviceCapabilities(ctx context.Context,issuer,subject,id string)(DeviceCapabilities,error){
+ result:=DeviceCapabilities{Capabilities:make([]string,0)}
+ err:=p.pool.QueryRow(ctx,`SELECT EXISTS(
+ SELECT 1 FROM devices d JOIN account_device_grants g ON d.id=g.device_id AND d.credential_hash=g.credential_hash
+ WHERE d.id=$3 AND d.revoked_at IS NULL AND g.issuer=$1 AND g.subject=$2
+ ),ARRAY(
+ SELECT c.capability FROM devices d JOIN account_device_grants g ON d.id=g.device_id AND d.credential_hash=g.credential_hash
+ JOIN account_device_capabilities c ON c.issuer=g.issuer AND c.subject=g.subject AND c.device_id=g.device_id AND c.credential_hash=d.credential_hash
+ WHERE d.id=$3 AND d.revoked_at IS NULL AND g.issuer=$1 AND g.subject=$2 ORDER BY c.capability
+ )`,issuer,subject,id).Scan(&result.DeviceRead,&result.Capabilities)
+ return result,err
+}

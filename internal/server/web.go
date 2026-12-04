@@ -17,7 +17,7 @@ const adminPage = `<!doctype html>
 main{width:min(100%,880px);background:#121a2e;border:1px solid #26324b;border-radius:18px;padding:28px;box-shadow:0 24px 80px #0006}
 h1{font-size:24px;margin:0 0 8px}p{color:#aab6ce;line-height:1.55}
 label{display:block;font-size:13px;color:#b9c5da;margin:18px 0 7px}
-input{width:100%;padding:12px;border-radius:9px;border:1px solid #34415d;background:#0c1427;color:#fff;font:inherit}
+input,select{width:100%;padding:12px;border-radius:9px;border:1px solid #34415d;background:#0c1427;color:#fff;font:inherit}
 button{cursor:pointer;border:0;border-radius:9px;background:#6b8cff;color:#071126;padding:12px 16px;font-weight:700;margin-top:14px}
 button.secondary{background:#273550;color:#e8ecf5}
 #result{margin-top:24px;padding-top:22px;border-top:1px solid #2a3650}
@@ -49,6 +49,25 @@ small{color:#94a3bd}a{color:#9eb4ff}#error{color:#ff9b9b}
 <button type="submit" value="DELETE" class="secondary">Revoke read access</button>
 </form>
 <p id="grant-status" role="status"></p>
+</section>
+<section aria-label="Operation permissions">
+<h2>Operation permissions</h2>
+<p>Enter an exact OAuth subject and device ID. A base read grant is required. Capabilities are separate and deny by default.</p>
+<form id="capability-form">
+<label for="capability-subject">OAuth subject</label>
+<input id="capability-subject" required maxlength="255" autocomplete="off">
+<label for="capability-device">Device ID</label>
+<input id="capability-device" required maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,63}" autocomplete="off">
+<label for="capability-kind">Operation</label>
+<select id="capability-kind">
+<option value="runtime:read">Runtime metrics (runtime:read)</option>
+<option value="catalog:read">Shared directory metadata (catalog:read)</option>
+</select>
+<button type="submit" value="GET" class="secondary">Check permissions</button>
+<button type="submit" value="PUT">Grant operation</button>
+<button type="submit" value="DELETE" class="secondary">Revoke operation</button>
+</form>
+<p id="capability-status" role="status"></p>
 </section>
 <section aria-label="Audit log">
 <h2>Audit log</h2>
@@ -143,6 +162,44 @@ grantForm.addEventListener('submit',async e=>{
   grantStatus.textContent=method==='PUT'?'Read access granted.':'Read access revoked.';
  }catch(error){grantStatus.textContent=error.message;}
  finally{buttons.forEach(b=>b.disabled=false);}
+});
+const capabilityForm=document.getElementById('capability-form');
+const capabilityStatus=document.getElementById('capability-status');
+let capabilityVersion=0;
+function invalidateCapability(){capabilityVersion++;capabilityStatus.textContent='';}
+capabilityForm.addEventListener('input',invalidateCapability);
+document.getElementById('admin-token').addEventListener('input',invalidateCapability);
+grantForm.addEventListener('submit',invalidateCapability);
+capabilityForm.addEventListener('submit',async e=>{
+ e.preventDefault();
+ const method=e.submitter?.value;
+ if(!['GET','PUT','DELETE'].includes(method))return;
+ const subject=document.getElementById('capability-subject').value;
+ const device_id=document.getElementById('capability-device').value;
+ const capability=document.getElementById('capability-kind').value;
+ const token=document.getElementById('admin-token').value.trim();
+ if(!token){capabilityStatus.textContent='Administrator token required.';return;}
+ if(method!=='GET'&&!window.confirm((method==='PUT'?'Grant ':'Revoke ')+capability+' for '+subject+' on '+device_id+'?'))return;
+ const version=++capabilityVersion;
+ const controls=capabilityForm.querySelectorAll('button');
+ controls.forEach(b=>b.disabled=true);
+ capabilityStatus.textContent='Submitting…';
+ const headers={Authorization:'Bearer '+token};
+ const endpoint='/api/capability-grants';
+ const query=new URLSearchParams({subject,device_id});
+ try{
+  if(method!=='GET'){
+   const change=await fetch(endpoint,{method,headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({subject,device_id,capability})});
+   if(!change.ok)throw new Error('Change failed: HTTP '+change.status);
+   if(version!==capabilityVersion)return;
+  }
+  const response=await fetch(endpoint+'?'+query,{headers});
+  if(!response.ok)throw new Error((method==='GET'?'Lookup failed':'Change submitted; refresh failed')+': HTTP '+response.status);
+  const state=await response.json();
+  if(version!==capabilityVersion)return;
+  capabilityStatus.textContent='Base device access: '+(state.device_read?'granted':'not granted')+' · Runtime: '+(state.capabilities.includes('runtime:read')?'granted':'not granted')+' · Catalog: '+(state.capabilities.includes('catalog:read')?'granted':'not granted');
+ }catch(error){if(version===capabilityVersion)capabilityStatus.textContent=error.message||'Request failed';}
+ finally{controls.forEach(b=>b.disabled=false);}
 });
 let auditCursor=null;
 let auditBusy=false;
