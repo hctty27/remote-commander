@@ -1,0 +1,240 @@
+package store
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/hctty27/remote-commander/internal/device"
+)
+
+//go:embed migrations/*.sql
+var migrationFiles embed.FS
+
+var ErrInvalidPairing = errors.New("pairing token is invalid, expired, or already used")
+var ErrDeviceNotFound = errors.New("device not found")
+
+type Postgres struct {
+	pool *pgxpool.Pool
+}
+
+func Open(ctx context.Context, databaseURL string) (*Postgres, error) {
+	pool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("create PostgreSQL pool: %w", err)
+	}
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("connect to PostgreSQL: %w", err)
+	}
+	return &Postgres{pool: pool}, nil
+}
+
+func (p *Postgres) Close() {
+	p.pool.Close()
+}
+
+func (p *Postgres) Ping(ctx context.Context) error {
+	return p.pool.Ping(ctx)
+}
+
+func (p *Postgres) Migrate(ctx context.Context) error {
+	if _, err := p.pool.Exec(ctx, "CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())"); err != nil {
+		return fmt.Errorf("create schema_migrations: %w", err)
+	}
+	entries, err := fs.ReadDir(migrationFiles, "migrations")
+	if err != nil {
+		return fmt.Errorf("read migrations: %w", err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".sql") {
+			names = append(names, entry.Name())
+		}
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		var applied bool
+		if err := p.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)", name).Scan(&applied); err != nil {
+			return fmt.Errorf("check migration %s: %w", name, err)
+		}
+		if applied {
+			continue
+		}
+		script, err := migrationFiles.ReadFile(filepath.ToSlash(filepath.Join("migrations", name)))
+		if err != nil {
+			return fmt.Errorf("read migration %s: %w", name, err)
+		}
+		tx, err := p.pool.Begin(ctx)
+		if err != nil {
+			return fmt.Errorf("begin migration %s: %w", name, err)
+		}
+		if _, err = tx.Exec(ctx, string(script)); err == nil {
+			_, err = tx.Exec(ctx, "INSERT INTO schema_migrations(version) VALUES ($1)", name)
+		}
+		if err != nil {
+			_ = tx.Rollback(ctx)
+			return fmt.Errorf("apply migration %s: %w", name, err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return fmt.Errorf("commit migration %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+func (p *Postgres) MarkAllDisconnected(ctx context.Context) error {
+	_, err := p.pool.Exec(ctx, "UPDATE devices SET connected = FALSE, updated_at = NOW() WHERE connected = TRUE")
+	return err
+}
+
+func (p *Postgres) CreatePairing(ctx context.Context, tokenHash []byte, expiresAt time.Time) error {
+	_, err := p.pool.Exec(ctx, "INSERT INTO pairing_codes(token_hash, expires_at) VALUES ($1, $2)", tokenHash, expiresAt.UTC())
+	if err != nil {
+		return fmt.Errorf("create pairing code: %w", err)
+	}
+	return nil
+}
+
+func (p *Postgres) RedeemPairing(ctx context.Context, tokenHash []byte, info device.Info, credentialHash []byte) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin pairing transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tag, err := tx.Exec(ctx, "UPDATE pairing_codes SET used_at = NOW() WHERE token_hash = $1 AND used_at IS NULL AND expires_at > NOW()", tokenHash)
+	if err != nil {
+		return fmt.Errorf("consume pairing token: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrInvalidPairing
+	}
+	_, err = tx.Exec(ctx, "INSERT INTO devices (id, name, os, architecture, agent_version, credential_hash) VALUES ($1, $2, $3, $4, $5, $6)",
+		info.ID, info.Name, info.OS, info.Architecture, info.AgentVersion, credentialHash)
+	if err != nil {
+		return fmt.Errorf("register paired device: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit device pairing: %w", err)
+	}
+	return nil
+}
+
+func (p *Postgres) AuthenticateDevice(ctx context.Context, credentialHash []byte) (device.Info, bool, error) {
+	var info device.Info
+	err := p.pool.QueryRow(ctx, "SELECT id, name, os, architecture, agent_version FROM devices WHERE credential_hash = $1 AND revoked_at IS NULL", credentialHash).Scan(
+		&info.ID, &info.Name, &info.OS, &info.Architecture, &info.AgentVersion,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return device.Info{}, false, nil
+	}
+	if err != nil {
+		return device.Info{}, false, fmt.Errorf("authenticate device: %w", err)
+	}
+	return info, true, nil
+}
+
+func (p *Postgres) RevokeDevice(ctx context.Context, deviceID string) error {
+	tag, err := p.pool.Exec(ctx, "UPDATE devices SET revoked_at = COALESCE(revoked_at, NOW()), connected = FALSE, updated_at = NOW() WHERE id = $1", deviceID)
+	if err != nil {
+		return fmt.Errorf("revoke device credential: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrDeviceNotFound
+	}
+	return nil
+}
+
+func (p *Postgres) UpsertDevice(ctx context.Context, info device.Info, now time.Time) (device.Device, error) {
+	var d device.Device
+	query := `
+		INSERT INTO devices (
+			id, name, os, architecture, agent_version,
+			credential_hash, connected, connected_at, last_seen_at
+		) VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7, $7)
+		ON CONFLICT (id) DO UPDATE SET
+			name = EXCLUDED.name,
+			os = EXCLUDED.os,
+			architecture = EXCLUDED.architecture,
+			agent_version = EXCLUDED.agent_version,
+			connected = TRUE,
+			connected_at = EXCLUDED.connected_at,
+			last_seen_at = EXCLUDED.last_seen_at,
+			updated_at = EXCLUDED.updated_at
+		RETURNING id, name, os, architecture, agent_version,
+		          connected, connected_at, last_seen_at, created_at
+	`
+	err := p.pool.QueryRow(ctx, query, info.ID, info.Name, info.OS, info.Architecture, info.AgentVersion, make([]byte, 32), now.UTC()).Scan(
+		&d.ID, &d.Name, &d.OS, &d.Architecture, &d.AgentVersion,
+		&d.Connected, &d.ConnectedAt, &d.LastSeenAt, &d.CreatedAt,
+	)
+	if err != nil {
+		return device.Device{}, fmt.Errorf("upsert connected device: %w", err)
+	}
+	return d, nil
+}
+
+func (p *Postgres) TouchDevice(ctx context.Context, deviceID string, now time.Time) error {
+	tag, err := p.pool.Exec(ctx, "UPDATE devices SET last_seen_at = $2, connected = TRUE, updated_at = $2 WHERE id = $1 AND revoked_at IS NULL", deviceID, now.UTC())
+	if err != nil {
+		return fmt.Errorf("update device heartbeat: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrDeviceNotFound
+	}
+	return nil
+}
+
+func (p *Postgres) DisconnectDevice(ctx context.Context, deviceID string, now time.Time) error {
+	_, err := p.pool.Exec(ctx, "UPDATE devices SET connected = FALSE, updated_at = $2 WHERE id = $1", deviceID, now.UTC())
+	if err != nil {
+		return fmt.Errorf("mark device disconnected: %w", err)
+	}
+	return nil
+}
+
+func (p *Postgres) GetDevice(ctx context.Context, deviceID string) (device.Device, bool, error) {
+	var d device.Device
+	err := p.pool.QueryRow(ctx, "SELECT id, name, os, architecture, agent_version, connected, connected_at, last_seen_at, created_at FROM devices WHERE id = $1", deviceID).Scan(
+		&d.ID, &d.Name, &d.OS, &d.Architecture, &d.AgentVersion,
+		&d.Connected, &d.ConnectedAt, &d.LastSeenAt, &d.CreatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return device.Device{}, false, nil
+	}
+	if err != nil {
+		return device.Device{}, false, fmt.Errorf("get device: %w", err)
+	}
+	return d, true, nil
+}
+
+func (p *Postgres) ListDevices(ctx context.Context) ([]device.Device, error) {
+	rows, err := p.pool.Query(ctx, "SELECT id, name, os, architecture, agent_version, connected, connected_at, last_seen_at, created_at FROM devices ORDER BY id")
+	if err != nil {
+		return nil, fmt.Errorf("list devices: %w", err)
+	}
+	defer rows.Close()
+	devices := make([]device.Device, 0)
+	for rows.Next() {
+		var d device.Device
+		if err := rows.Scan(
+			&d.ID, &d.Name, &d.OS, &d.Architecture, &d.AgentVersion,
+			&d.Connected, &d.ConnectedAt, &d.LastSeenAt, &d.CreatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan device: %w", err)
+		}
+		devices = append(devices, d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate devices: %w", err)
+	}
+	return devices, nil
+}
