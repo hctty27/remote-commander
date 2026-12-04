@@ -203,9 +203,9 @@ func (p *Postgres) DisconnectDevice(ctx context.Context, deviceID string, creden
 
 func (p *Postgres) GetDevice(ctx context.Context, deviceID string) (device.Device, bool, error) {
 	var d device.Device
-	err := p.pool.QueryRow(ctx, "SELECT id, name, os, architecture, agent_version, connected, COALESCE(connected_at, '0001-01-01T00:00:00Z'::timestamptz), COALESCE(last_seen_at, '0001-01-01T00:00:00Z'::timestamptz), created_at FROM devices WHERE id = $1", deviceID).Scan(
+	err := p.pool.QueryRow(ctx, "SELECT id, name, os, architecture, agent_version, connected, COALESCE(connected_at, '0001-01-01T00:00:00Z'::timestamptz), COALESCE(last_seen_at, '0001-01-01T00:00:00Z'::timestamptz), created_at, revoked_at IS NOT NULL FROM devices WHERE id = $1", deviceID).Scan(
 		&d.ID, &d.Name, &d.OS, &d.Architecture, &d.AgentVersion,
-		&d.Connected, &d.ConnectedAt, &d.LastSeenAt, &d.CreatedAt,
+		&d.Connected, &d.ConnectedAt, &d.LastSeenAt, &d.CreatedAt, &d.Revoked,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return device.Device{}, false, nil
@@ -217,7 +217,7 @@ func (p *Postgres) GetDevice(ctx context.Context, deviceID string) (device.Devic
 }
 
 func (p *Postgres) ListDevices(ctx context.Context) ([]device.Device, error) {
-	rows, err := p.pool.Query(ctx, "SELECT id, name, os, architecture, agent_version, connected, COALESCE(connected_at, '0001-01-01T00:00:00Z'::timestamptz), COALESCE(last_seen_at, '0001-01-01T00:00:00Z'::timestamptz), created_at FROM devices ORDER BY id")
+	rows, err := p.pool.Query(ctx, "SELECT id, name, os, architecture, agent_version, connected, COALESCE(connected_at, '0001-01-01T00:00:00Z'::timestamptz), COALESCE(last_seen_at, '0001-01-01T00:00:00Z'::timestamptz), created_at, revoked_at IS NOT NULL FROM devices ORDER BY id")
 	if err != nil {
 		return nil, fmt.Errorf("list devices: %w", err)
 	}
@@ -227,7 +227,7 @@ func (p *Postgres) ListDevices(ctx context.Context) ([]device.Device, error) {
 		var d device.Device
 		if err := rows.Scan(
 			&d.ID, &d.Name, &d.OS, &d.Architecture, &d.AgentVersion,
-			&d.Connected, &d.ConnectedAt, &d.LastSeenAt, &d.CreatedAt,
+			&d.Connected, &d.ConnectedAt, &d.LastSeenAt, &d.CreatedAt, &d.Revoked,
 		); err != nil {
 			return nil, fmt.Errorf("scan device: %w", err)
 		}
