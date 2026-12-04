@@ -20,7 +20,7 @@
 - [x] Device credential revocation
 - [x] Agent local credential persistence
 - [x] PostgreSQL integration tests in CI
-- [ ] Browser-based QR pairing UI
+- [x] Browser-based QR pairing UI
 - [ ] OAuth 2.1 authorization server for MCP clients
 - [ ] Protected Resource Metadata and Authorization Server Metadata
 - [ ] OAuth client consent, scopes and refresh-token rotation
