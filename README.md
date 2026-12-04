@@ -157,3 +157,9 @@ The application binds to `127.0.0.1:8080` on the host. Terminate TLS at the exis
 3. Default to least privilege and explicit device IDs.
 4. Never silently switch the target device.
 5. Do not modify other existing projects or services.
+
+## OAuth integration (development)
+
+Optional resource-server mode is available using a trusted external or independently self-hosted OAuth authorization server with RFC 7662 introspection. Set all four `OAUTH_*` variables in `.env.example`. The MCP endpoint advertises RFC 9728 metadata, requires audience `https://remote-commander.hcsi.cc/mcp` (or the configured public origin plus `/mcp`) and scope `devices:read`. Static MCP bearer authentication is disabled in this mode. The issuer must enforce client registration, PKCE, consent, access-token issuance and account restrictions; only grant the scope to authorized administrators. All scope holders can read the entire device inventory in this development build. No built-in authorization server or multi-user authorization is implemented yet. See `docs/oauth.md`.
+
+The `/admin` page now supports refreshing device inventory and explicit credential revocation using the separate admin API token.
