@@ -95,8 +95,16 @@ func (c Config) Validate() error {
 	if err != nil || publicURL.Host == "" || publicURL.User != nil || publicURL.RawQuery != "" || publicURL.Fragment != "" || (publicURL.Path != "" && publicURL.Path != "/") || (publicURL.Scheme != "http" && publicURL.Scheme != "https") {
 		return fmt.Errorf("PUBLIC_BASE_URL must be an absolute http or https URL")
 	}
-	if c.Environment == "production" && publicURL.Scheme != "https" {
-		return fmt.Errorf("PUBLIC_BASE_URL must use https in production")
+	if c.Environment == "production" {
+		if publicURL.Scheme != "https" {
+			return fmt.Errorf("PUBLIC_BASE_URL must use https in production")
+		}
+		if c.OAuthIssuer == "" {
+			return fmt.Errorf("production requires OAuth; static MCP tokens are development only")
+		}
+		if strings.HasPrefix(c.AdminAPIToken, "replace-with-") {
+			return fmt.Errorf("ADMIN_API_TOKEN must not use the example credential")
+		}
 	}
 	return nil
 }

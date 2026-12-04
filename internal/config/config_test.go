@@ -44,6 +44,14 @@ func TestProductionRequiresHTTPS(t *testing.T) {
 		t.Fatal("expected production http URL to be rejected")
 	}
 	cfg.PublicBaseURL = "https://remote-commander.hcsi.cc"
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("production must reject static MCP authentication")
+	}
+	cfg.OAuthIssuer = "https://auth.example.com"
+	cfg.OAuthIntrospectionURL = "https://auth.example.com/oauth/introspect"
+	cfg.OAuthClientID = "resource"
+	cfg.OAuthClientSecret = "test-only-secret"
+	cfg.MCPAccessToken = ""
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("expected production https URL to pass, got %v", err)
 	}
@@ -54,5 +62,13 @@ func TestPairingTTLBounds(t *testing.T) {
 	cfg.PairingTokenTTL = 31 * time.Minute
 	if err := cfg.Validate(); err == nil {
 		t.Fatal("expected excessive pairing TTL to be rejected")
+	}
+}
+
+func TestRejectPartialOAuthConfiguration(t *testing.T) {
+	cfg := validConfig()
+	cfg.OAuthIssuer = "https://auth.example.com"
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("partial OAuth config must fail")
 	}
 }

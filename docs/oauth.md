@@ -13,3 +13,5 @@ Before production:
 - Bind scopes and identity to individual account/device grants. Current devices:read grants all device inventory.
 - Add rate limits, audit logs, integration tests, and disable temporary static auth for public deployment.
 - Do not add remote command or arbitrary file tools until local execution policy, approval and isolation are implemented.
+
+Production configuration rejects static MCP authentication. Until a trusted authorization server is configured and real clients are tested, keep deployments private and use development mode only for local tests. Browser MCP requests with an Origin header must match PUBLIC_BASE_URL exactly; native clients without Origin are supported.

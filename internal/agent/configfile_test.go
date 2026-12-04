@@ -3,12 +3,15 @@ package agent
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
 func TestSaveAndLoadCredentials(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", root)
+	t.Setenv("APPDATA", root)
+	t.Setenv("HOME", root)
 
 	want := SavedCredentials{
 		ServerURL: "https://remote-commander.hcsi.cc",
@@ -39,7 +42,7 @@ func TestSaveAndLoadCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat credential file: %v", err)
 	}
-	if info.Mode().Perm() != 0600 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 		t.Fatalf("expected credential file mode 0600, got %o", info.Mode().Perm())
 	}
 	if filepath.Dir(path) == "" {
