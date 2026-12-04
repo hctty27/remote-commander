@@ -79,7 +79,9 @@ The control plane listens on `:8080` by default.
 
 ## Pair a device
 
-1. Request a short-lived pairing token using the admin API:
+Open ` + bt + `https://remote-commander.hcsi.cc/admin` + bt + ` (or ` + bt + `/admin` + bt + ` on localhost), enter ` + bt + `ADMIN_API_TOKEN` + bt + ` and generate a QR code. Scan it with the device you want to pair; the QR opens the `/pair` instructions page. The page reveals the one-time token locally from the URL fragment and provides a copyable PowerShell command.
+
+You can also request a short-lived pairing token directly using the admin API:
 
 ~~~bash
 curl -X POST http://localhost:8080/api/pairings \
