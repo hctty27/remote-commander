@@ -1,12 +1,13 @@
 package server
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -28,12 +29,11 @@ func New(cfg config.Config, persistence ...Persistence) *Server {
 		repository = persistence[0]
 		identities = persistence[0]
 	}
-	s := &Server{
+	return &Server{
 		cfg:        cfg,
 		devices:    device.NewRegistryWithRepository(repository),
 		identities: identities,
 	}
-	return s
 }
 
 func (s *Server) Handler() http.Handler {
@@ -60,11 +60,8 @@ func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"name":       "Remote Commander",
-		"version":    "0.2.0-dev",
-		"public_url": s.cfg.PublicBaseURL,
-		"mcp":        "/mcp",
-		"health":     "/healthz",
+		"name": "Remote Commander", "version": "0.2.0-dev",
+		"public_url": s.cfg.PublicBaseURL, "mcp": "/mcp", "health": "/healthz",
 	})
 }
 
@@ -74,10 +71,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"status": "ok",
-		"time":   time.Now().UTC(),
-	})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "time": time.Now().UTC()})
 }
 
 func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
@@ -155,10 +149,8 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, destination any, maxByte
 	if err := decoder.Decode(destination); err != nil {
 		return err
 	}
-	if decoder.Decode(&struct{}{}) == nil {
-		return http.ErrBodyReadAfterClose
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return errors.New("request body must contain exactly one JSON value")
 	}
 	return nil
 }
-
-var _ = context.Background
