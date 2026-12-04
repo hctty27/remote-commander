@@ -76,6 +76,10 @@ func (s *Server) introspect(ctx context.Context,client *http.Client,token string
 }
 
 func (r introspectionResponse) authorized(resource,issuer string,now time.Time)(bool,bool){
+	return r.authorizedScope(resource,issuer,mcpReadScope,now)
+}
+
+func (r introspectionResponse) authorizedScope(resource,issuer,requiredScope string,now time.Time)(bool,bool){
 	if !r.Active || (r.Issuer!="" && r.Issuer!=issuer) || (r.Expires!=0 && r.Expires<=now.Unix()) || r.NotBefore>now.Unix(){return false,false}
 	var aud []string
 	if json.Unmarshal(r.Audience,&aud)!=nil {
@@ -86,7 +90,7 @@ func (r introspectionResponse) authorized(resource,issuer string,now time.Time)(
 	found:=false
 	for _,a:=range aud{if a==resource{found=true}}
 	if !found{return false,false}
-	for _,scope:=range strings.Fields(r.Scope){if scope==mcpReadScope{return true,true}}
+	for _,scope:=range strings.Fields(r.Scope){if scope==requiredScope{return true,true}}
 	return true,false
 }
 

@@ -17,6 +17,7 @@ type Config struct {
 	OAuthIntrospectionURL string
 	OAuthClientID string
 	OAuthClientSecret string
+	ApprovalReviewerSubjects []string
 	MCPAccessToken         string
 	AdminAPIToken          string
 	AgentHeartbeatInterval time.Duration
@@ -33,6 +34,7 @@ func Load() (Config, error) {
 		OAuthIntrospectionURL: strings.TrimSpace(os.Getenv("OAUTH_INTROSPECTION_URL")),
 		OAuthClientID: strings.TrimSpace(os.Getenv("OAUTH_INTROSPECTION_CLIENT_ID")),
 		OAuthClientSecret: os.Getenv("OAUTH_INTROSPECTION_CLIENT_SECRET"),
+		ApprovalReviewerSubjects: strings.Fields(os.Getenv("APPROVAL_REVIEWER_SUBJECTS")),
 		MCPAccessToken:          strings.TrimSpace(os.Getenv("MCP_ACCESS_TOKEN")),
 		AdminAPIToken:           strings.TrimSpace(os.Getenv("ADMIN_API_TOKEN")),
 		AgentHeartbeatInterval: 15 * time.Second,
@@ -83,6 +85,13 @@ func (c Config) Validate() error {
 			u, err := url.Parse(raw); if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" { return fmt.Errorf("OAuth issuer and introspection URL must be absolute HTTPS URLs without user info, query or fragment") }
 		}
 		if c.OAuthClientID == "" || c.OAuthClientSecret == "" { return fmt.Errorf("OAuth introspection credentials required") }
+	}
+	if len(c.ApprovalReviewerSubjects)>0 {
+		if c.OAuthIssuer=="" {return fmt.Errorf("approval reviewers require OAuth")}
+		if len(c.ApprovalReviewerSubjects)>100 {return fmt.Errorf("too many approval reviewer subjects")}
+		for _,subject:=range c.ApprovalReviewerSubjects {
+			if subject=="" || len(subject)>255 || strings.ContainsAny(subject,"\r\n\t ") {return fmt.Errorf("invalid approval reviewer subject")}
+		}
 	}
 	if c.AgentHeartbeatInterval < 5*time.Second || c.AgentHeartbeatInterval > time.Minute {
 		return fmt.Errorf("AGENT_HEARTBEAT_INTERVAL must be between 5s and 1m")

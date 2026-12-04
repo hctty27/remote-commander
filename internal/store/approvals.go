@@ -88,6 +88,23 @@ func(p *Postgres) GetApproval(ctx context.Context,id string)(ApprovalRecord,bool
  if errors.Is(err,pgx.ErrNoRows){return ApprovalRecord{},false,nil}
  return r,err==nil,err
 }
+// ListApprovals exposes metadata only; raw operations and fingerprints are not returned.
+func(p *Postgres) ListApprovals(ctx context.Context,limit int)([]ApprovalRecord,error){
+	if limit<1||limit>100 {limit=50}
+	rows,err:=p.pool.Query(ctx,`SELECT id,issuer,subject,device_id,operation_kind,
+	CASE WHEN state IN ('pending','approved') AND expires_at<=clock_timestamp() THEN 'expired' ELSE state END,
+	reviewer,created_at,expires_at FROM operation_approvals ORDER BY created_at DESC,id DESC LIMIT $1`,limit)
+	if err!=nil{return nil,err}
+	defer rows.Close()
+	out:=make([]ApprovalRecord,0)
+	for rows.Next(){
+		var r ApprovalRecord
+		if err:=rows.Scan(&r.ID,&r.Issuer,&r.Subject,&r.DeviceID,&r.Kind,&r.State,&r.Reviewer,&r.CreatedAt,&r.ExpiresAt);err!=nil{return nil,err}
+		out=append(out,r)
+	}
+	return out,rows.Err()
+}
+
 func validApprovalID(id string)bool{
  if len(id)!=32{return false}
  _,err:=hex.DecodeString(id);return err==nil
