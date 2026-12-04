@@ -1,0 +1,7 @@
+# Agent RPC foundation
+
+This milestone introduces a bounded connection-local RPC queue and typed runtime probe. The server attaches one queue to each authenticated WebSocket session. Requests are delivered with heartbeat acknowledgements (at most one per heartbeat), and the Agent sends a correlated response immediately. This is not a full independent bidirectional multiplexed transport yet. Old heartbeat-only Agents cannot execute the new request. No HTTP or MCP tool is registered to enqueue requests.
+
+Only runtime.info is implemented: OS, architecture, logical CPU count reported by Go, and Go runtime version. No hostnames, file paths, environment variables, memory/disk content, commands or arbitrary parameters are exposed. Each session permits eight pending requests and bounds the caller wait to 90 seconds. Disconnect wakes pending callers; unknown or late responses are ignored, and requests are never automatically replayed. Server heartbeat/response processing still verifies the authenticated device generation through the registry. Before exposing a tool, implement live account grant and generation checks at dispatch and result release, explicit local capability policy, audit, client capability negotiation and an actual end-to-end integration test. The current queue is internal only.
+
+Tests exercise matching, cross-session isolation, cancellation, disconnect, duplicates, request limits and runtime probe method allowlisting. A later milestone can move requests off the heartbeat cadence with a dedicated reader and bounded write loop.

@@ -11,7 +11,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
-
+	"sync"
+	
 	"github.com/hctty27/remote-commander/internal/config"
 	"github.com/hctty27/remote-commander/internal/device"
 )
@@ -21,6 +22,7 @@ type Server struct {
 	devices     *device.Registry
 	identities  IdentityStore
 	persistence Persistence
+	rpcSessions sync.Map // session ID -> *rpc.Session
 }
 
 func New(cfg config.Config, persistence ...Persistence) *Server {

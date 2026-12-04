@@ -86,8 +86,16 @@ func runSession(ctx context.Context, cfg Config) error {
 		if err != nil {
 			return fmt.Errorf("read heartbeat acknowledgement: %w", err)
 		}
-		if ack.Type != protocol.MessageHeartbeatAck {
+		if ack.Type != protocol.MessageHeartbeatAck || ack.Response != nil {
 			return fmt.Errorf("unexpected control-plane message %q", ack.Type)
+		}
+		if ack.Request != nil {
+			if !protocol.ValidRequestID(ack.Request.ID) {return fmt.Errorf("invalid RPC request ID")}
+			response:=runtimeRPC(*ack.Request)
+			writeCtx,stop:=context.WithTimeout(ctx,5*time.Second)
+			err:=wsjson.Write(writeCtx,conn,protocol.AgentMessage{Type:protocol.MessageRPCResponse,Response:&response})
+			stop()
+			if err!=nil{return fmt.Errorf("send RPC response: %w",err)}
 		}
 		timer := time.NewTimer(cfg.HeartbeatInterval)
 		select {

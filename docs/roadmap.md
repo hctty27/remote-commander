@@ -28,7 +28,7 @@
 
 ## Phase 3 — Remote capabilities
 
-- [ ] Request/response multiplexing over Agent WebSocket
+- [ ] Request/response multiplexing over Agent WebSocket (internal heartbeat-delivered RPC queue and runtime probe added; public tool routing, capability negotiation and independent delivery pending)
 - [ ] File listing, metadata and bounded file reads
 - [ ] File upload/download with chunking and resumability
 - [ ] Command execution with explicit device_id

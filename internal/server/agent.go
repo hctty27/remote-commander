@@ -9,6 +9,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/hctty27/remote-commander/internal/protocol"
+	"github.com/hctty27/remote-commander/internal/rpc"
 )
 
 func (s *Server) handleAgentConnection(w http.ResponseWriter, r *http.Request) {
@@ -50,6 +51,9 @@ func (s *Server) handleAgentConnection(w http.ResponseWriter, r *http.Request) {
 		_ = conn.Close(websocket.StatusInternalError, "unable to register device")
 		return
 	}
+	rpcSession:=rpc.New()
+	s.rpcSessions.Store(sessionID,rpcSession)
+	defer func(){rpcSession.Close();s.rpcSessions.Delete(sessionID)}()
 	log.Printf("agent connected: device_id=%s os=%s arch=%s", registered.ID, registered.OS, registered.Architecture)
 	defer func() {
 		disconnectCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -66,7 +70,7 @@ func (s *Server) handleAgentConnection(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return
 		}
-		if message.Type != protocol.MessageHeartbeat {
+		if message.Type != protocol.MessageHeartbeat && message.Type != protocol.MessageRPCResponse {
 			_ = conn.Close(websocket.StatusPolicyViolation, "unsupported agent message")
 			return
 		}
@@ -74,8 +78,19 @@ func (s *Server) handleAgentConnection(w http.ResponseWriter, r *http.Request) {
 			_ = conn.Close(websocket.StatusPolicyViolation, "agent session is no longer active")
 			return
 		}
-		ack := protocol.AgentMessage{Type: protocol.MessageHeartbeatAck, ServerAt: time.Now().UTC()}
-		if err := wsjson.Write(r.Context(), conn, ack); err != nil {
+		if message.Type==protocol.MessageRPCResponse{
+			if message.Request!=nil||message.Response==nil||!message.Response.Valid(){
+				_ = conn.Close(websocket.StatusPolicyViolation,"invalid RPC response");return
+			}
+			rpcSession.Deliver(*message.Response)
+			continue
+		}
+		if message.Request!=nil||message.Response!=nil{_ = conn.Close(websocket.StatusPolicyViolation,"invalid heartbeat");return}
+		ack := protocol.AgentMessage{Type: protocol.MessageHeartbeatAck, ServerAt: time.Now().UTC(),Request:rpcSession.Next()}
+		writeCtx,stop:=context.WithTimeout(r.Context(),5*time.Second)
+		err=wsjson.Write(writeCtx,conn,ack)
+		stop()
+		if err != nil {
 			return
 		}
 	}
