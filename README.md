@@ -176,3 +176,7 @@ Account-scoped OAuth read access now defaults to deny and requires explicit per-
 PostgreSQL records successful pairing creation, device pairing/revocation, and account grant/revoke in the same SQL statement or transaction as the mutation. MCP device reads record outcome and account identity when persistent audit is configured. Admin-only GET /api/audit supports limit (1–200) and before (event ID cursor). No tokens, credential hashes or tool contents are included. Admin actions currently identify the shared admin role rather than a named person. This is application-level append-only storage, not tamper-proof logging; database-owner privileges and retention need production hardening. See docs/self-hosted-auth.md for the proposed self-hosted OAuth provider.
 
 The development admin page includes explicit account read-grant/revoke forms and paginated audit browsing. The internal approval state model binds an exact operation to account, device generation and arguments with an expiry and single-use consumption. It is not wired to remote execution; durable approvals and named reviewers are still required. See docs/approval.md.
+
+## Release gates
+
+The CI workflow now builds and smoke-tests the control-plane container using an isolated PostgreSQL container. Tagged main commits publish versioned agent artifacts and GHCR server images after checks pass. The release overlay requires an explicitly pinned image. See docs/release-checklist.md for remaining production gates. No automatic server deployment occurs.

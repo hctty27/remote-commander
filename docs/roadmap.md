@@ -28,7 +28,7 @@
 
 ## Phase 3 — Remote capabilities
 
-- [ ] Request/response multiplexing over Agent WebSocket (negotiated realtime RPC, local opt-in and runtime MCP tool added; CI verification pending)
+- [ ] Request/response multiplexing over Agent WebSocket (negotiated realtime RPC, local opt-in and runtime MCP tool verified in CI #74)
 - [ ] File listing, metadata and bounded file reads
 - [ ] File upload/download with chunking and resumability
 - [ ] Command execution with explicit device_id
@@ -48,7 +48,7 @@
 
 - [x] Cross-platform build matrix (verified in CI #65)
 - [x] Native Windows Agent tests and SHA-256 build artifacts (CI #65; tagged release still pending)
-- [ ] Container image publication to GHCR
+- [ ] Container image publication to GHCR (tag-gated pipeline configured; container smoke test and first release pending)
 - [ ] SBOM and dependency scanning
 - [ ] End-to-end MCP client compatibility tests
 - [ ] Weak-network and reconnect tests

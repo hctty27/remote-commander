@@ -46,7 +46,3 @@ func TestRuntimeAgentEndToEnd(t *testing.T){
  if err:=p.RevokeDeviceRead(ctx,cfg.OAuthIssuer,"alice",id);err!=nil{t.Fatal(err)}
  if _,err:=s.runtimeInfo(principal("alice"),id);err==nil{t.Fatal("revoked grant accepted")}
 }
-
-## Release gates
-
-The CI workflow now builds and smoke-tests the control-plane container using an isolated PostgreSQL container. Tagged main commits publish versioned agent artifacts and GHCR server images after checks pass. The release overlay requires an explicitly pinned image. See docs/release-checklist.md for remaining production gates. No automatic server deployment occurs.
