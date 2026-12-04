@@ -21,6 +21,7 @@ var migrationFiles embed.FS
 
 var ErrInvalidPairing = errors.New("pairing token is invalid, expired, or already used")
 var ErrDeviceNotFound = errors.New("device not found")
+var ErrDeviceAlreadyExists = errors.New("device ID is already registered")
 
 type Postgres struct {
 	pool *pgxpool.Pool
@@ -129,10 +130,13 @@ func (p *Postgres) RedeemPairing(ctx context.Context, tokenHash []byte, info dev
 	if tag.RowsAffected() != 1 {
 		return ErrInvalidPairing
 	}
-	_, err = tx.Exec(ctx, "INSERT INTO devices (id, name, os, architecture, agent_version, credential_hash) VALUES ($1, $2, $3, $4, $5, $6)",
+	tag, err = tx.Exec(ctx, "INSERT INTO devices (id, name, os, architecture, agent_version, credential_hash) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, os = EXCLUDED.os, architecture = EXCLUDED.architecture, agent_version = EXCLUDED.agent_version, credential_hash = EXCLUDED.credential_hash, connected = FALSE, connected_at = NULL, last_seen_at = NULL, revoked_at = NULL, updated_at = NOW() WHERE devices.revoked_at IS NOT NULL",
 		info.ID, info.Name, info.OS, info.Architecture, info.AgentVersion, credentialHash)
 	if err != nil {
 		return fmt.Errorf("register paired device: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrDeviceAlreadyExists
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit device pairing: %w", err)
