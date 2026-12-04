@@ -67,7 +67,7 @@ func runSession(ctx context.Context, cfg Config) error {
 	}
 	header := make(http.Header)
 	header.Set("Authorization", "Bearer "+cfg.Token)
-	conn, _, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{HTTPHeader: header})
+	conn, _, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{HTTPHeader: header, HTTPClient: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}})
 	if err != nil {
 		return fmt.Errorf("connect to control plane: %w", err)
 	}
@@ -101,7 +101,7 @@ func runSession(ctx context.Context, cfg Config) error {
 
 func agentEndpoint(baseURL string) (string, error) {
 	u, err := url.Parse(baseURL)
-	if err != nil || u.Host == "" {
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return "", fmt.Errorf("SERVER_URL must be an absolute URL")
 	}
 	switch u.Scheme {
