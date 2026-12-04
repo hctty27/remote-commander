@@ -116,21 +116,21 @@ if(pairingToken.length<32){error.textContent='This pairing link is missing or in
 else{
  document.getElementById('token').textContent=pairingToken;
  section.hidden=false;
+ history.replaceState(null,'',location.pathname+location.search);
+ document.getElementById('command').textContent=command();
 }
 function command(){
  const server=location.origin;
  const id=document.getElementById('device-id').value.trim();
  const name=document.getElementById('device-name').value.trim();
  const quote=value=>"'"+value.replace(/'/g,"''")+"'";
- return "$env:SERVER_URL = "+quote(server)+"
-"+
- "$env:DEVICE_ID = "+quote(id)+"
-"+
- "$env:DEVICE_NAME = "+quote(name)+"
-"+
- "$env:PAIRING_TOKEN = "+quote(pairingToken)+"
-"+
- ".\remote-commander-agent.exe";
+ return [
+  "$env:SERVER_URL = "+quote(server),
+  "$env:DEVICE_ID = "+quote(id),
+  "$env:DEVICE_NAME = "+quote(name),
+  "$env:PAIRING_TOKEN = "+quote(pairingToken),
+  ".\\remote-commander-agent.exe"
+ ].join("\\n");
 }
 document.getElementById('copy').addEventListener('click',async()=>{
  try{await navigator.clipboard.writeText(pairingToken);}catch{window.prompt('Copy pairing token',pairingToken);}
