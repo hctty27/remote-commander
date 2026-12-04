@@ -24,7 +24,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U postgres -d remote_commander_test"
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d remote_commander_test"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -110,13 +110,27 @@ jobs:
         run: |
           set -euo pipefail
           docker network create rc-ci
-          trap 'docker rm -f rc-ci-app rc-ci-db >/dev/null 2>&1 || true; docker network rm rc-ci >/dev/null 2>&1 || true' EXIT
+          cleanup() {
+            result=$?
+            if [[ "$result" -ne 0 ]]; then
+              docker logs rc-ci-db 2>&1 || true
+              docker logs rc-ci-app 2>&1 || true
+            fi
+            docker rm -f rc-ci-app rc-ci-db >/dev/null 2>&1 || true
+            docker network rm rc-ci >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
           docker run -d --name rc-ci-db --network rc-ci -e POSTGRES_PASSWORD=ci-only -e POSTGRES_DB=remote_commander postgres:18-alpine
-          for i in $(seq 1 45); do
-            if docker exec rc-ci-db pg_isready -U postgres -d remote_commander; then break; fi
+          # Initialization uses a temporary Unix socket server. Wait for authenticated TCP SQL.
+          ready=false
+          for i in $(seq 1 90); do
+            if docker exec -e PGPASSWORD=ci-only rc-ci-db psql -h 127.0.0.1 -U postgres -d remote_commander -v ON_ERROR_STOP=1 -Atc 'SELECT 1' | grep -qx 1; then
+              ready=true
+              break
+            fi
             sleep 1
           done
-          docker exec rc-ci-db pg_isready -U postgres -d remote_commander
+          if [[ "$ready" != true ]]; then docker logs rc-ci-db; exit 1; fi
           docker run -d --name rc-ci-app --network rc-ci -p 127.0.0.1:18080:8080 \
             -e DATABASE_URL=postgres://postgres:ci-only@rc-ci-db:5432/remote_commander?sslmode=disable \
             -e MCP_ACCESS_TOKEN=ci-only-mcp-token-at-least-32-characters \
