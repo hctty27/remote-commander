@@ -43,6 +43,9 @@ jobs:
       - name: Resolve dependencies
         run: go mod tidy
 
+      - name: Check Linux installer syntax
+        run: bash -n scripts/install-agent-linux.sh
+
       - name: Run tests
         run: go test -race -cover ./...
 
@@ -64,6 +67,13 @@ jobs:
           go-version: "1.27.4"
           cache: false
       - run: go mod tidy
+      - name: Check PowerShell installer syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'scripts/install-agent-windows.ps1'), [ref]$tokens, [ref]$errors)
+          if ($errors.Count -gt 0) { $errors | Write-Error; exit 1 }
       - run: go test ./internal/agent ./cmd/agent
       - run: go vet ./internal/agent ./cmd/agent
 
