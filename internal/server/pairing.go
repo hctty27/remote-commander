@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"net/url"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/hctty27/remote-commander/internal/device"
 	"github.com/hctty27/remote-commander/internal/store"
+	"github.com/skip2/go-qrcode"
 )
 
 var pairingDeviceIDPattern = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
@@ -45,8 +47,16 @@ func (s *Server) handleCreatePairing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pairingURL := strings.TrimRight(s.cfg.PublicBaseURL, "/") + "/pair#token=" + url.QueryEscape(token)
+	qrPNG, err := qrcode.Encode(pairingURL, qrcode.Medium, 256)
+	if err != nil {
+		http.Error(w, "unable to generate pairing QR code", http.StatusInternalServerError)
+		return
+	}
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"pairing_token": token, "pairing_url": pairingURL, "expires_at": expiresAt,
+		"pairing_token": token,
+		"pairing_url": pairingURL,
+		"qr_png_data_url": "data:image/png;base64," + base64.StdEncoding.EncodeToString(qrPNG),
+		"expires_at": expiresAt,
 	})
 }
 
