@@ -146,8 +146,8 @@ func (p *Postgres) RedeemPairing(ctx context.Context, tokenHash []byte, info dev
 
 func (p *Postgres) AuthenticateDevice(ctx context.Context, credentialHash []byte) (device.Info, bool, error) {
 	var info device.Info
-	err := p.pool.QueryRow(ctx, "SELECT id, name, os, architecture, agent_version FROM devices WHERE credential_hash = $1 AND revoked_at IS NULL", credentialHash).Scan(
-		&info.ID, &info.Name, &info.OS, &info.Architecture, &info.AgentVersion,
+	err := p.pool.QueryRow(ctx, "SELECT id, name, os, architecture, agent_version, credential_hash FROM devices WHERE credential_hash = $1 AND revoked_at IS NULL", credentialHash).Scan(
+		&info.ID, &info.Name, &info.OS, &info.Architecture, &info.AgentVersion, &info.CredentialHash,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return device.Info{}, false, nil
@@ -171,8 +171,8 @@ func (p *Postgres) RevokeDevice(ctx context.Context, deviceID string) error {
 
 func (p *Postgres) UpsertDevice(ctx context.Context, info device.Info, now time.Time) (device.Device, error) {
 	var d device.Device
-	err := p.pool.QueryRow(ctx, "UPDATE devices SET name = $2, os = $3, architecture = $4, agent_version = $5, connected = TRUE, connected_at = $6, last_seen_at = $6, updated_at = $6 WHERE id = $1 AND revoked_at IS NULL RETURNING id, name, os, architecture, agent_version, connected, connected_at, last_seen_at, created_at",
-		info.ID, info.Name, info.OS, info.Architecture, info.AgentVersion, now.UTC()).Scan(
+	err := p.pool.QueryRow(ctx, "UPDATE devices SET name = $2, os = $3, architecture = $4, agent_version = $5, connected = TRUE, connected_at = $6, last_seen_at = $6, updated_at = $6 WHERE id = $1 AND credential_hash = $7 AND revoked_at IS NULL RETURNING id, name, os, architecture, agent_version, connected, connected_at, last_seen_at, created_at",
+		info.ID, info.Name, info.OS, info.Architecture, info.AgentVersion, now.UTC(), info.CredentialHash).Scan(
 		&d.ID, &d.Name, &d.OS, &d.Architecture, &d.AgentVersion,
 		&d.Connected, &d.ConnectedAt, &d.LastSeenAt, &d.CreatedAt,
 	)
@@ -182,8 +182,8 @@ func (p *Postgres) UpsertDevice(ctx context.Context, info device.Info, now time.
 	return d, nil
 }
 
-func (p *Postgres) TouchDevice(ctx context.Context, deviceID string, now time.Time) error {
-	tag, err := p.pool.Exec(ctx, "UPDATE devices SET last_seen_at = $2, connected = TRUE, updated_at = $2 WHERE id = $1 AND revoked_at IS NULL", deviceID, now.UTC())
+func (p *Postgres) TouchDevice(ctx context.Context, deviceID string, credentialHash []byte, now time.Time) error {
+	tag, err := p.pool.Exec(ctx, "UPDATE devices SET last_seen_at = $2, connected = TRUE, updated_at = $2 WHERE id = $1 AND credential_hash = $3 AND revoked_at IS NULL", deviceID, now.UTC(), credentialHash)
 	if err != nil {
 		return fmt.Errorf("update device heartbeat: %w", err)
 	}
@@ -193,8 +193,8 @@ func (p *Postgres) TouchDevice(ctx context.Context, deviceID string, now time.Ti
 	return nil
 }
 
-func (p *Postgres) DisconnectDevice(ctx context.Context, deviceID string, now time.Time) error {
-	_, err := p.pool.Exec(ctx, "UPDATE devices SET connected = FALSE, updated_at = $2 WHERE id = $1", deviceID, now.UTC())
+func (p *Postgres) DisconnectDevice(ctx context.Context, deviceID string, credentialHash []byte, now time.Time) error {
+	_, err := p.pool.Exec(ctx, "UPDATE devices SET connected = FALSE, updated_at = $2 WHERE id = $1 AND credential_hash = $3", deviceID, now.UTC(), credentialHash)
 	if err != nil {
 		return fmt.Errorf("mark device disconnected: %w", err)
 	}
@@ -203,7 +203,7 @@ func (p *Postgres) DisconnectDevice(ctx context.Context, deviceID string, now ti
 
 func (p *Postgres) GetDevice(ctx context.Context, deviceID string) (device.Device, bool, error) {
 	var d device.Device
-	err := p.pool.QueryRow(ctx, "SELECT id, name, os, architecture, agent_version, connected, connected_at, last_seen_at, created_at FROM devices WHERE id = $1", deviceID).Scan(
+	err := p.pool.QueryRow(ctx, "SELECT id, name, os, architecture, agent_version, connected, COALESCE(connected_at, '0001-01-01T00:00:00Z'::timestamptz), COALESCE(last_seen_at, '0001-01-01T00:00:00Z'::timestamptz), created_at FROM devices WHERE id = $1", deviceID).Scan(
 		&d.ID, &d.Name, &d.OS, &d.Architecture, &d.AgentVersion,
 		&d.Connected, &d.ConnectedAt, &d.LastSeenAt, &d.CreatedAt,
 	)
@@ -217,7 +217,7 @@ func (p *Postgres) GetDevice(ctx context.Context, deviceID string) (device.Devic
 }
 
 func (p *Postgres) ListDevices(ctx context.Context) ([]device.Device, error) {
-	rows, err := p.pool.Query(ctx, "SELECT id, name, os, architecture, agent_version, connected, connected_at, last_seen_at, created_at FROM devices ORDER BY id")
+	rows, err := p.pool.Query(ctx, "SELECT id, name, os, architecture, agent_version, connected, COALESCE(connected_at, '0001-01-01T00:00:00Z'::timestamptz), COALESCE(last_seen_at, '0001-01-01T00:00:00Z'::timestamptz), created_at FROM devices ORDER BY id")
 	if err != nil {
 		return nil, fmt.Errorf("list devices: %w", err)
 	}
