@@ -36,13 +36,15 @@ func TestPostgresPairingPersistenceAndRevocation(t *testing.T) {
 	deviceID := "ci-" + suffix
 	pairingHash := sha256.Sum256([]byte("pairing-" + suffix))
 	credentialHash := sha256.Sum256([]byte("credential-" + suffix))
+	newPairingHash := sha256.Sum256([]byte("pairing-again-" + suffix))
+	newCredentialHash := sha256.Sum256([]byte("credential-again-" + suffix))
 	info := device.Info{
 		ID: deviceID, Name: "CI Device", OS: "linux",
 		Architecture: "amd64", AgentVersion: "test",
 	}
 	defer func() {
 		_, _ = persistence.pool.Exec(context.Background(), "DELETE FROM devices WHERE id = $1", deviceID)
-		_, _ = persistence.pool.Exec(context.Background(), "DELETE FROM pairing_codes WHERE token_hash = $1", pairingHash[:])
+		_, _ = persistence.pool.Exec(context.Background(), "DELETE FROM pairing_codes WHERE token_hash = $1 OR token_hash = $2", pairingHash[:], newPairingHash[:])
 	}()
 
 	if err := persistence.CreatePairing(ctx, pairingHash[:], time.Now().Add(time.Minute)); err != nil {
@@ -82,5 +84,18 @@ func TestPostgresPairingPersistenceAndRevocation(t *testing.T) {
 	}
 	if _, ok, err := persistence.AuthenticateDevice(ctx, credentialHash[:]); err != nil || ok {
 		t.Fatalf("revoked device credential must no longer authenticate: ok=%v err=%v", ok, err)
+	}
+
+	if err := persistence.CreatePairing(ctx, newPairingHash[:], time.Now().Add(time.Minute)); err != nil {
+		t.Fatalf("create replacement pairing token: %v", err)
+	}
+	if err := persistence.RedeemPairing(ctx, newPairingHash[:], info, newCredentialHash[:]); err != nil {
+		t.Fatalf("re-pair revoked device ID: %v", err)
+	}
+	if _, ok, err := persistence.AuthenticateDevice(ctx, credentialHash[:]); err != nil || ok {
+		t.Fatalf("old credential must stay invalid after re-pair: ok=%v err=%v", ok, err)
+	}
+	if paired, ok, err := persistence.AuthenticateDevice(ctx, newCredentialHash[:]); err != nil || !ok || paired.ID != deviceID {
+		t.Fatalf("new credential should authenticate after re-pair: paired=%+v ok=%v err=%v", paired, ok, err)
 	}
 }
