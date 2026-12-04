@@ -62,6 +62,13 @@ class BrowserHarnessTest(unittest.TestCase):
                 jar.add_cookie_header(req)
                 self.assertEqual(req.get_header("Cookie") == "AUTH_SESSION_ID=synthetic", expected)
 
+    def test_realm_maps_real_subject(self):
+        config = smoke.realm("synthetic", "synthetic-secret")
+        client = next(c for c in config["clients"] if c["clientId"] == smoke.CLIENT)
+        subject = next(m for m in client["protocolMappers"] if m["protocolMapper"] == "oidc-sub-mapper")
+        self.assertEqual(subject["config"]["access.token.claim"], "true")
+        self.assertEqual(subject["config"]["introspection.token.claim"], "true")
+
     def test_callback_path_must_match(self):
         self.assertFalse(smoke.callback_matches(smoke.CALLBACK + "/extra?code=x", smoke.CALLBACK))
         self.assertFalse(smoke.callback_matches(smoke.CALLBACK + "#code=x", smoke.CALLBACK))

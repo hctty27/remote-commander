@@ -113,6 +113,10 @@ def realm(password, client_secret):
              "optionalClientScopes": ["devices:read"],
              "attributes": {"pkce.code.challenge.method": "S256"},
              "protocolMappers": [
+                 {"name": "lab-subject", "protocol": "openid-connect",
+                  "protocolMapper": "oidc-sub-mapper",
+                  "config": {"access.token.claim": "true",
+                             "introspection.token.claim": "true"}},
                  {"name": "lab-resource", "protocol": "openid-connect",
                   "protocolMapper": "oidc-audience-mapper",
                   "config": {"included.client.audience": RESOURCE,
@@ -278,6 +282,16 @@ def run():
             print("Provider claim checks: " + ", ".join(f"{key}={'PASS' if ok else 'FAIL'}" for key, ok in checks.items()), flush=True)
             require(all(checks.values()), "provider claims violate Remote Commander policy")
             print("PASS: real authorization code + S256 + resource audience + introspection", flush=True)
+            # Independent login must map to the same immutable subject.
+            second_code, second_verifier = authorize(password)
+            second_status, _, second_raw = exchange(second_code, second_verifier)
+            require(second_status == 200, "second login exchange failed")
+            second_access = json.loads(second_raw).get("access_token")
+            require(isinstance(second_access, str) and bool(second_access), "second access token missing")
+            second_status, _, second_raw = introspect(second_access, client_secret)
+            require(second_status == 200 and json.loads(second_raw).get("sub") == claims["sub"],
+                    "subject is not stable across independent logins")
+            print("PASS: stable subject across independent logins", flush=True)
 
             # Check the actual Go middleware, not just a duplicate assertion.
             test_env = dict(os.environ, RC_LAB_ACCESS_TOKEN=access, RC_LAB_CLIENT_SECRET=client_secret)
