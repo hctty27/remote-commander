@@ -79,9 +79,9 @@ The control plane listens on `:8080` by default.
 
 ## Pair a device
 
-Open ` + bt + `https://remote-commander.hcsi.cc/admin` + bt + ` (or ` + bt + `/admin` + bt + ` on localhost), enter ` + bt + `ADMIN_API_TOKEN` + bt + ` and generate a QR code. Scan it with the device you want to pair; the QR opens the `/pair` instructions page. The page reveals the one-time token locally from the URL fragment and provides a copyable PowerShell command.
+Open `https://remote-commander.hcsi.cc/admin` (or `/admin` on localhost), enter `ADMIN_API_TOKEN` and generate a QR code. Scan it with the device you want to pair; the QR opens the `/pair` instructions page. The page reveals the one-time token locally from the URL fragment and provides a copyable PowerShell command.
 
-You can also request a short-lived pairing token directly using the admin API:
+Alternatively, request a short-lived pairing token directly using the admin API:
 
 ~~~bash
 curl -X POST http://localhost:8080/api/pairings \
@@ -90,7 +90,7 @@ curl -X POST http://localhost:8080/api/pairings \
 
 The response contains a one-time `pairing_token`, a `pairing_url`, and its expiry. The raw pairing token is returned only once. The pairing URL places the token in the URL fragment so it is not sent in HTTP requests or ordinary reverse-proxy access logs.
 
-2. On the device to be paired, set the pairing environment variables and run the Agent:
+Then, on the target device, set the pairing environment variables and run the Agent:
 
 ~~~bash
 SERVER_URL=https://remote-commander.hcsi.cc \
@@ -120,6 +120,8 @@ Pairing requires HTTPS except for localhost development. The device credential i
 
 | Method | Path | Authentication | Purpose |
 |---|---|---|---|
+| GET | `/admin` | Public page; admin token required for actions | Generate pairing QR codes |
+| GET | `/pair` | Public | Display token from URL fragment and setup instructions |
 | GET | `/healthz` | Public | Liveness |
 | GET | `/readyz` | Public | Persistence readiness |
 | POST | `/api/pairings` | Admin bearer | Create a one-time pairing token |
