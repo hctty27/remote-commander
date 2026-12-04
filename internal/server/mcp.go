@@ -55,7 +55,7 @@ func (s *Server) newMCPHandler() http.Handler {
 
 	mcp.AddTool(mcpServer,&mcp.Tool{
 		Name:"get_system_info",
-		Description:"Read limited Go runtime information from an explicitly enabled, authorized device: OS, architecture, logical CPU count and Go version. OAuth required.",
+		Description:"Read limited Go runtime information from an explicitly enabled, authorized device: OS, architecture, logical CPU count, Go version and available aggregate CPU, memory, system-volume and uptime counters. OAuth required.",
 	},func(ctx context.Context,req *mcp.CallToolRequest,params *getDeviceStatusParams)(*mcp.CallToolResult,any,error){
 		if params==nil{return nil,nil,fmt.Errorf("device_id is required")}
 		info,err:=s.runtimeInfo(ctx,params.DeviceID)

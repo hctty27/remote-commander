@@ -1,6 +1,6 @@
 package protocol
 
-import "encoding/hex"
+import ("encoding/hex"; "math")
 
 const MethodRuntimeInfo="runtime.info"
 
@@ -14,6 +14,7 @@ type RuntimeInfo struct {
  Architecture string `json:"architecture"`
  LogicalCPU int `json:"logical_cpu"`
  GoVersion string `json:"go_version"`
+ Metrics *SystemMetrics `json:"metrics,omitempty"`
 }
 
 type RPCResponse struct {
@@ -34,5 +35,22 @@ func(r RPCResponse) Valid()bool{
  return r.Runtime!=nil && len(r.Runtime.OS)>0 && len(r.Runtime.OS)<=32 &&
  len(r.Runtime.Architecture)>0 && len(r.Runtime.Architecture)<=32 &&
  r.Runtime.LogicalCPU>0 && r.Runtime.LogicalCPU<=1048576 &&
- len(r.Runtime.GoVersion)>0 && len(r.Runtime.GoVersion)<=128
+ len(r.Runtime.GoVersion)>0 && len(r.Runtime.GoVersion)<=128 && r.Runtime.Metrics.valid()
+}
+
+type Capacity struct {
+ TotalBytes uint64 `json:"total_bytes"`
+ AvailableBytes uint64 `json:"available_bytes"`
+}
+type SystemMetrics struct {
+ CPUPercent *float64 `json:"cpu_percent,omitempty"`
+ Memory *Capacity `json:"memory,omitempty"`
+ SystemVolume *Capacity `json:"system_volume,omitempty"`
+ UptimeSeconds *uint64 `json:"uptime_seconds,omitempty"`
+}
+func (m *SystemMetrics) valid()bool {
+ if m==nil{return true}
+ if m.CPUPercent!=nil && (math.IsNaN(*m.CPUPercent)||math.IsInf(*m.CPUPercent,0)||*m.CPUPercent<0||*m.CPUPercent>100){return false}
+ for _,v:=range []*Capacity{m.Memory,m.SystemVolume}{if v!=nil&&(v.TotalBytes==0||v.AvailableBytes>v.TotalBytes){return false}}
+ return true
 }

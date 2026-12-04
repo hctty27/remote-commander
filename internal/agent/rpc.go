@@ -13,6 +13,6 @@ func runtimeRPC(request protocol.RPCRequest)protocol.RPCResponse{
   response.Error="unsupported_method"
   return response
  }
- response.Runtime=&protocol.RuntimeInfo{OS:runtime.GOOS,Architecture:runtime.GOARCH,LogicalCPU:runtime.NumCPU(),GoVersion:runtime.Version()}
+ response.Runtime=&protocol.RuntimeInfo{OS:runtime.GOOS,Architecture:runtime.GOARCH,LogicalCPU:runtime.NumCPU(),GoVersion:runtime.Version(),Metrics:collectSystemMetrics()}
  return response
 }
