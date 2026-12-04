@@ -1,7 +1,6 @@
 package server
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"github.com/hctty27/remote-commander/internal/device"
+	"github.com/hctty27/remote-commander/internal/store"
 )
 
 var pairingDeviceIDPattern = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
@@ -46,9 +46,7 @@ func (s *Server) handleCreatePairing(w http.ResponseWriter, r *http.Request) {
 	}
 	pairingURL := strings.TrimRight(s.cfg.PublicBaseURL, "/") + "/pair?token=" + url.QueryEscape(token)
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"pairing_token": token,
-		"pairing_url":   pairingURL,
-		"expires_at":    expiresAt,
+		"pairing_token": token, "pairing_url": pairingURL, "expires_at": expiresAt,
 	})
 }
 
@@ -70,10 +68,8 @@ func (s *Server) handlePairDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	request.PairingToken = strings.TrimSpace(request.PairingToken)
 	info := device.Info{
-		ID:           strings.TrimSpace(request.DeviceID),
-		Name:         strings.TrimSpace(request.DeviceName),
-		OS:           strings.TrimSpace(request.OS),
-		Architecture: strings.TrimSpace(request.Architecture),
+		ID: strings.TrimSpace(request.DeviceID), Name: strings.TrimSpace(request.DeviceName),
+		OS: strings.TrimSpace(request.OS), Architecture: strings.TrimSpace(request.Architecture),
 		AgentVersion: strings.TrimSpace(request.AgentVersion),
 	}
 	if len(request.PairingToken) < 32 || len(request.PairingToken) > 256 {
@@ -94,9 +90,8 @@ func (s *Server) handlePairDevice(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unable to generate device credential", http.StatusInternalServerError)
 		return
 	}
-	err = s.identities.RedeemPairing(r.Context(), hashSecret(request.PairingToken), info, hashSecret(credential))
-	if err != nil {
-		if errors.Is(err, ErrInvalidPairingToken) {
+	if err := s.identities.RedeemPairing(r.Context(), hashSecret(request.PairingToken), info, hashSecret(credential)); err != nil {
+		if err == store.ErrInvalidPairing {
 			http.Error(w, "pairing token is invalid, expired, or already used", http.StatusUnauthorized)
 			return
 		}
@@ -105,10 +100,9 @@ func (s *Server) handlePairDevice(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"device_id":    info.ID,
-		"device_token": credential,
-		"created_at":   time.Now().UTC(),
-		"message":      "Save this device token now. It will not be shown again.",
+		"device_id": info.ID, "device_token": credential,
+		"created_at": time.Now().UTC(),
+		"message": "Save this device token now. It will not be shown again.",
 	})
 }
 
@@ -128,7 +122,7 @@ func (s *Server) handleDeviceAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.identities.RevokeDevice(r.Context(), deviceID); err != nil {
-		if strings.Contains(err.Error(), "not found") {
+		if err == store.ErrDeviceNotFound {
 			http.Error(w, "device not found", http.StatusNotFound)
 			return
 		}
@@ -137,5 +131,3 @@ func (s *Server) handleDeviceAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"device_id": deviceID, "revoked": true})
 }
-
-var ErrInvalidPairingToken = errors.New("invalid pairing token")
