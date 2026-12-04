@@ -7,3 +7,7 @@ GET /login shows a sign-in form; POST /login requires the exact public Origin an
 This account session deliberately does not authorize admin APIs, MCP, device operations or approval decisions. Existing explicit bearer authorization remains unchanged. Real provider validation, distributed/rate-limit controls, account onboarding, UI and provider logout remain release gates. Use separate web and MCP audiences and clients. Do not allow public access before tests and review.
 
 References: RFC 9700 (https://www.rfc-editor.org/rfc/rfc9700.html), RFC 10017 (https://www.rfc-editor.org/rfc/rfc10017.html).
+
+## Account device dashboard
+
+The callback redirects to /web. The browser uses GET /api/session and GET /api/web/devices, then renders plain text and supports refresh and local logout. Device inventory requires the separate devices:read scope in the web audience token as well as a live account/device grant. The authorization request now asks for both web:login and devices:read; a token with only web:login can still establish a session but cannot query inventory. The account is always derived from live introspection, and the query rejects caller-supplied parameters. Device grant and token revocation are checked again on subsequent requests. The inventory is audited and never dispatches an Agent RPC. The page shell is public but data APIs require a session. The browser dashboard cannot access administrator APIs, execute commands or modify devices. This is the incremental HTML UI, not the planned Vue application.

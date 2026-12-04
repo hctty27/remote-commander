@@ -84,7 +84,7 @@ func(s *Server) handleWebLogin(w http.ResponseWriter,r *http.Request){
  if e1!=nil||e2!=nil||e3!=nil{http.Error(w,"login unavailable",503);return}
  u,err:=url.Parse(s.cfg.WebAuthorizationURL);if err!=nil{http.Error(w,"login unavailable",503);return}
  sum:=sha256.Sum256([]byte(verifier))
- q:=url.Values{"response_type":{"code"},"client_id":{s.cfg.WebClientID},"redirect_uri":{s.webCallback()},"scope":{webScope},"resource":{s.webResource()},"state":{state},"code_challenge":{base64.RawURLEncoding.EncodeToString(sum[:])},"code_challenge_method":{"S256"}}
+ q:=url.Values{"response_type":{"code"},"client_id":{s.cfg.WebClientID},"redirect_uri":{s.webCallback()},"scope":{webScope+" "+mcpReadScope},"resource":{s.webResource()},"state":{state},"code_challenge":{base64.RawURLEncoding.EncodeToString(sum[:])},"code_challenge_method":{"S256"}}
  u.RawQuery=q.Encode()
  now:=time.Now()
  if old:=readWebCookie(r,webStateCookie);old!=""{s.webSessions.cancel(old)}
@@ -125,17 +125,26 @@ func(s *Server) handleWebCallback(w http.ResponseWriter,r *http.Request){
  if old:=readWebCookie(r,webSessionCookie);old!=""{s.webSessions.remove(old)}
  if !s.webSessions.save(key,webSession{token:token,subject:claims.Subject,expires:expiry},now){http.Error(w,"session capacity reached",503);return}
  webCookie(w,webSessionCookie,key,seconds)
- http.Redirect(w,r,"/api/session",http.StatusSeeOther)
+ http.Redirect(w,r,"/web",http.StatusSeeOther)
+}
+// Revalidate the opaque browser session and current provider claims on every
+// authenticated request. Cookie auth never falls back to bearer auth.
+func(s *Server) authenticateWeb(w http.ResponseWriter,r *http.Request)(webSession,introspectionResponse,bool){
+ key:=readWebCookie(r,webSessionCookie)
+ var empty introspectionResponse
+ if key==""{http.Error(w,"sign in required",401);return webSession{},empty,false}
+ session,ok:=s.webSessions.get(key,time.Now())
+ if !ok{http.Error(w,"sign in required",401);return webSession{},empty,false}
+ claims,err:=s.introspect(r.Context(),webHTTPClient(),session.token)
+ if err!=nil{http.Error(w,"identity service unavailable",503);return webSession{},empty,false}
+ valid,scoped:=claims.authorizedScope(s.webResource(),s.cfg.OAuthIssuer,webScope,time.Now())
+ if !valid||!scoped||!validSubject(claims.Subject)||claims.Subject!=session.subject{s.webSessions.remove(key);webCookie(w,webSessionCookie,"",-1);http.Error(w,"sign in required",401);return webSession{},empty,false}
+ if _,ok:=s.webSessions.get(key,time.Now());!ok{http.Error(w,"sign in required",401);return webSession{},empty,false}
+ return session,claims,true
 }
 func(s *Server) handleWebSession(w http.ResponseWriter,r *http.Request){
  if r.Method!=http.MethodGet{w.Header().Set("Allow","GET");http.Error(w,"method not allowed",405);return}
- key:=readWebCookie(r,webSessionCookie);session,ok:=s.webSessions.get(key,time.Now())
- if !ok{http.Error(w,"sign in required",401);return}
- claims,err:=s.introspect(r.Context(),webHTTPClient(),session.token)
- if err!=nil{http.Error(w,"identity service unavailable",503);return}
- valid,scoped:=claims.authorizedScope(s.webResource(),s.cfg.OAuthIssuer,webScope,time.Now())
- if !valid||!scoped||claims.Subject!=session.subject{s.webSessions.remove(key);webCookie(w,webSessionCookie,"",-1);http.Error(w,"sign in required",401);return}
- if _,ok:=s.webSessions.get(key,time.Now());!ok{http.Error(w,"sign in required",401);return}
+ session,_,ok:=s.authenticateWeb(w,r);if !ok{return}
  writeJSON(w,200,map[string]any{"authenticated":true,"subject":session.subject,"expires_at":session.expires})
 }
 func(s *Server) handleWebLogout(w http.ResponseWriter,r *http.Request){

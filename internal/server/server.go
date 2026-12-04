@@ -53,7 +53,9 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("/login",s.handleWebLogin)
 		mux.HandleFunc("/auth/callback",s.handleWebCallback)
 		mux.HandleFunc("/logout",s.handleWebLogout)
-		mux.HandleFunc("/api/session",s.handleWebSession)
+		mux.Handle("/api/session",s.requireMCPOrigin(http.HandlerFunc(s.handleWebSession)))
+		mux.Handle("/api/web/devices",s.requireMCPOrigin(http.HandlerFunc(s.handleWebDevices)))
+		mux.HandleFunc("/web",s.handleWebPage)
 	}
 	mux.HandleFunc("/admin", s.handleAdminPage)
 	mux.HandleFunc("/pair", s.handlePairPage)
