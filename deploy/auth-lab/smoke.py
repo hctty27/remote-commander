@@ -12,7 +12,7 @@ import tempfile
 import time
 from html.parser import HTMLParser
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlsplit, parse_qs, urljoin
+from urllib.parse import urlencode, urlsplit, parse_qs, urljoin, quote_plus
 from urllib.request import build_opener, HTTPCookieProcessor, HTTPRedirectHandler, Request, ProxyHandler
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,6 +24,7 @@ RESOURCE = "https://rc-lab.example.invalid/mcp"
 CALLBACK = "http://127.0.0.1:18081/callback"
 CLIENT = "rc-lab-public"
 USER = "rc-lab-user"
+EMAIL = "lab@example.invalid"
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -82,6 +83,7 @@ def realm(password, client_secret):
         "realm": "rc-lab", "enabled": True, "sslRequired": "none",
         "registrationAllowed": False, "resetPasswordAllowed": False,
         "loginWithEmailAllowed": True, "duplicateEmailsAllowed": False,
+        "eventsEnabled": True,
         "accessTokenLifespan": 300, "revokeRefreshToken": True, "refreshTokenMaxReuse": 0,
         "clientScopes": [
             {"name": "devices:read", "protocol": "openid-connect",
@@ -107,10 +109,46 @@ def realm(password, client_secret):
                              "introspection.token.claim": "true"}}
              ]},
         ],
-        "users": [{"username": USER, "email": "lab@example.invalid", "emailVerified": True,
+        "users": [{"username": USER, "email": EMAIL, "emailVerified": True,
                    "enabled": True, "firstName": "Lab", "lastName": "User",
                    "credentials": [{"type": "password", "value": password, "temporary": False}]}],
     }
+
+
+def same_origin(url):
+    parsed = urlsplit(url)
+    return (parsed.scheme, parsed.netloc) == ("http", "127.0.0.1:18080") and not parsed.fragment
+
+
+def callback_matches(url, callback):
+    parsed, expected = urlsplit(url), urlsplit(callback)
+    return (parsed.scheme, parsed.netloc, parsed.path) == (expected.scheme, expected.netloc, expected.path) and not parsed.fragment
+
+
+def classify(status, location, body):
+    # Never print URLs, HTML, credentials, session identifiers or raw errors.
+    allowed = {"invalid_target", "invalid_request", "access_denied",
+               "invalid_scope", "unauthorized_client", "server_error",
+               "login_required", "interaction_required", "invalid_grant"}
+    code = parse_qs(urlsplit(location).query).get("error", [""])[0]
+    if code in allowed:
+        return f"HTTP {status}; OAuth error={code}"
+    text = body.decode("utf-8", errors="replace").lower()
+    for marker, label in [
+        ("invalid username or password", "login credentials rejected"),
+        ("invalid parameter: redirect_uri", "redirect URI rejected"),
+        ("invalid parameter: resource", "resource rejected"),
+        ("invalid target", "resource rejected"),
+        ("invalid scope", "scope rejected"),
+        ("cookie_not_found", "login cookie unavailable"),
+        ("cookie not found", "login cookie unavailable"),
+        ("kc-form-login", "login form still present"),
+        ("kc-update-profile-form", "profile update required"),
+        ("kc-error-message", "provider error page"),
+    ]:
+        if marker in text:
+            return f"HTTP {status}; {label}"
+    return f"HTTP {status}; response not classified"
 
 
 def authorize(password, resource=RESOURCE, callback=CALLBACK):
@@ -121,26 +159,48 @@ def authorize(password, resource=RESOURCE, callback=CALLBACK):
     query = {"client_id": CLIENT, "response_type": "code", "redirect_uri": callback,
              "scope": "openid devices:read", "state": state, "resource": resource,
              "code_challenge": challenge, "code_challenge_method": "S256"}
-    status, location, body = request(browser, BASE + "/auth?" + urlencode(query))
+    current = BASE + "/auth?" + urlencode(query)
+    status, location, body = request(browser, current)
     if callback != CALLBACK:
         require(status in (400, 403) and not location, "unregistered callback not rejected")
         return None
-    if status == 200:
-        parser = LoginForm()
-        parser.feed(body.decode("utf-8"))
-        if parser.action:
-            fields = dict(parser.fields, username=USER, password=password)
-            status, location, body = request(browser, urljoin(BASE + "/auth", parser.action), fields)
+    submitted = False
+    for _ in range(8):
+        if status in (302, 303):
+            target = urljoin(current, location)
+            if callback_matches(target, CALLBACK):
+                location = target
+                break
+            require(same_origin(target), "unexpected redirect outside disposable issuer")
+            current = target
+            status, location, body = request(browser, current)
+            continue
+        if status == 200 and not submitted:
+            parser = LoginForm()
+            parser.feed(body.decode("utf-8"))
+            if parser.action:
+                current = urljoin(current, parser.action)
+                require(same_origin(current), "unexpected login form destination")
+                fields = dict(parser.fields, username=EMAIL, password=password)
+                submitted = True
+                status, location, body = request(browser, current, fields,
+                                                 {"Origin": ORIGIN})
+                continue
+        break
     if resource != RESOURCE:
         if status in (400, 403):
             return None
         result = parse_qs(urlsplit(location).query)
-        require(status in (302, 303) and location.split("?")[0] == CALLBACK
-                and result.get("error") and not result.get("code"), "unknown resource was not rejected")
+        require(status in (302, 303) and callback_matches(location, CALLBACK)
+                and result.get("state") == [state]
+                and result.get("error") == ["invalid_target"] and not result.get("code"),
+                "unknown resource was not rejected as invalid_target: " + classify(status, location, body))
         return None
-    require(status in (302, 303) and location.split("?")[0] == CALLBACK, "authorization did not reach expected callback")
+    require(status in (302, 303) and callback_matches(location, CALLBACK),
+            "authorization did not reach expected callback: " + classify(status, location, body))
     result = parse_qs(urlsplit(location).query)
-    require(result.get("state") == [state] and len(result.get("code", [])) == 1, "missing code or invalid state")
+    require(result.get("state") == [state] and len(result.get("code", [])) == 1 and not result.get("error"),
+            "missing code or invalid state: " + classify(status, location, body))
     return result["code"][0], verifier
 
 
@@ -151,7 +211,7 @@ def exchange(code, verifier, resource=RESOURCE):
 
 
 def introspect(token, secret):
-    basic = base64.b64encode((RESOURCE + ":" + secret).encode()).decode()
+    basic = base64.b64encode((quote_plus(RESOURCE) + ":" + quote_plus(secret)).encode()).decode()
     return request(opener(), BASE + "/token/introspect",
                    {"token": token, "token_type_hint": "access_token"},
                    {"Authorization": "Basic " + basic})
@@ -188,12 +248,12 @@ def run():
 
             code, verifier = authorize(password)
             status, _, raw = exchange(code, verifier)
-            require(status == 200, "authorization code exchange failed")
+            require(status == 200, "authorization code exchange failed: " + classify(status, "", raw))
             tokens = json.loads(raw)
             access = tokens.get("access_token")
             require(isinstance(access, str) and 0 < len(access) <= 8192, "missing access token")
             status, _, raw = introspect(access, client_secret)
-            require(status == 200, "resource client introspection failed")
+            require(status == 200, f"resource client introspection failed: HTTP {status}")
             claims = json.loads(raw)
             audience = claims.get("aud")
             require(claims.get("active") is True and claims.get("iss") == ISSUER and
