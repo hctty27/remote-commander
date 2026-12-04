@@ -16,7 +16,7 @@ type Info struct {
 	OS           string
 	Architecture string
 	AgentVersion string
-	CredentialHash []byte
+	CredentialHash []byte `json:"-"`
 }
 
 type Device struct {
@@ -26,6 +26,7 @@ type Device struct {
 	Architecture string    `json:"architecture"`
 	AgentVersion string    `json:"agent_version"`
 	Connected    bool      `json:"connected"`
+	Revoked bool `json:"revoked"`
 	ConnectedAt  time.Time `json:"connected_at,omitempty"`
 	LastSeenAt   time.Time `json:"last_seen_at,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
