@@ -67,7 +67,7 @@ func Pair(ctx context.Context, cfg PairConfig) (string, error) {
 		return "", fmt.Errorf("create pairing request: %w", err)
 	}
 	request.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Timeout: 20 * time.Second}
+	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request)
 	if err != nil {
 		return "", fmt.Errorf("send pairing request: %w", err)
@@ -89,7 +89,7 @@ func Pair(ctx context.Context, cfg PairConfig) (string, error) {
 
 func pairingEndpoint(baseURL string) (string, error) {
 	u, err := url.Parse(baseURL)
-	if err != nil || u.Host == "" {
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return "", fmt.Errorf("SERVER_URL must be an absolute URL")
 	}
 	if u.Scheme != "https" && !(u.Scheme == "http" && isLoopbackHost(u.Hostname())) {
