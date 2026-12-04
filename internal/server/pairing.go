@@ -44,7 +44,7 @@ func (s *Server) handleCreatePairing(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unable to create pairing token", http.StatusInternalServerError)
 		return
 	}
-	pairingURL := strings.TrimRight(s.cfg.PublicBaseURL, "/") + "/pair?token=" + url.QueryEscape(token)
+	pairingURL := strings.TrimRight(s.cfg.PublicBaseURL, "/") + "/pair#token=" + url.QueryEscape(token)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"pairing_token": token, "pairing_url": pairingURL, "expires_at": expiresAt,
 	})
