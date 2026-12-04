@@ -18,24 +18,31 @@ type getDeviceStatusParams struct {
 func (s *Server) newMCPHandler() http.Handler {
 	mcpServer := mcp.NewServer(&mcp.Implementation{
 		Name:    "remote-commander",
-		Version: "0.1.0-dev",
+		Version: "0.2.0-dev",
 	}, nil)
 
 	mcp.AddTool(mcpServer, &mcp.Tool{
 		Name:        "list_devices",
-		Description: "List registered devices and their current connection status. This tool is read-only.",
+		Description: "List all paired devices and their current connection status. This tool is read-only.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, params *listDevicesParams) (*mcp.CallToolResult, any, error) {
-		return jsonToolResult(s.devices.List())
+		devices, err := s.devices.List(ctx)
+		if err != nil {
+			return nil, nil, fmt.Errorf("list devices: %w", err)
+		}
+		return jsonToolResult(devices)
 	})
 
 	mcp.AddTool(mcpServer, &mcp.Tool{
 		Name:        "get_device_status",
-		Description: "Get the current connection status and metadata for one device. This tool is read-only.",
+		Description: "Get the current connection status and metadata for one paired device. This tool is read-only.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, params *getDeviceStatusParams) (*mcp.CallToolResult, any, error) {
 		if params == nil || params.DeviceID == "" {
 			return nil, nil, fmt.Errorf("device_id is required")
 		}
-		d, ok := s.devices.Get(params.DeviceID)
+		d, ok, err := s.devices.Get(ctx, params.DeviceID)
+		if err != nil {
+			return nil, nil, fmt.Errorf("get device: %w", err)
+		}
 		if !ok {
 			return nil, nil, fmt.Errorf("device %q is not registered", params.DeviceID)
 		}
