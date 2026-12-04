@@ -3,19 +3,10 @@ package agent
 import (
 	"net/url"
 	"testing"
-	"time"
 )
 
 func TestAgentEndpointUsesSecureWebSocket(t *testing.T) {
-	cfg := Config{
-		ServerURL:         "https://remote-commander.hcsi.cc",
-		DeviceID:          "work-win",
-		DeviceName:        "Work Windows",
-		Token:             "agent-token-with-at-least-32-characters",
-		HeartbeatInterval: 15 * time.Second,
-	}
-
-	raw, err := agentEndpoint(cfg.ServerURL, cfg)
+	raw, err := agentEndpoint("https://remote-commander.hcsi.cc")
 	if err != nil {
 		t.Fatalf("build agent endpoint: %v", err)
 	}
@@ -29,17 +20,22 @@ func TestAgentEndpointUsesSecureWebSocket(t *testing.T) {
 	if parsed.Path != "/agent/connect" {
 		t.Fatalf("unexpected path %q", parsed.Path)
 	}
-	if parsed.Query().Get("device_id") != "work-win" {
-		t.Fatalf("device_id query was not preserved")
-	}
-	if parsed.Query().Get("device_name") != "Work Windows" {
-		t.Fatalf("device_name query was not URL encoded")
+	if parsed.RawQuery != "" {
+		t.Fatalf("device metadata must not be placed in the URL query: %q", parsed.RawQuery)
 	}
 }
 
 func TestAgentEndpointRejectsUnsupportedScheme(t *testing.T) {
-	cfg := Config{DeviceID: "test", DeviceName: "Test"}
-	if _, err := agentEndpoint("ftp://example.com", cfg); err == nil {
+	if _, err := agentEndpoint("ftp://example.com"); err == nil {
 		t.Fatal("expected unsupported scheme to be rejected")
+	}
+}
+
+func TestAgentEndpointRejectsInsecureRemoteWebSocket(t *testing.T) {
+	if _, err := agentEndpoint("http://example.com"); err == nil {
+		t.Fatal("expected insecure remote websocket to be rejected")
+	}
+	if _, err := agentEndpoint("http://localhost:8080"); err != nil {
+		t.Fatalf("localhost development endpoint should be allowed: %v", err)
 	}
 }
