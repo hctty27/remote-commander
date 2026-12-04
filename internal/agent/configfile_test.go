@@ -26,6 +26,15 @@ func TestSaveAndLoadCredentials(t *testing.T) {
 	if got != want {
 		t.Fatalf("loaded credentials differ: got %+v, want %+v", got, want)
 	}
+
+	want.Token = "replacement-device-token-with-at-least-32-characters"
+	if _, err := SaveCredentials(want); err != nil {
+		t.Fatalf("replace saved credentials: %v", err)
+	}
+	got, err = LoadCredentials()
+	if err != nil || got != want {
+		t.Fatalf("expected replaced credentials to load: got %+v err=%v", got, err)
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatalf("stat credential file: %v", err)
