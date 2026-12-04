@@ -1,4 +1,6 @@
 import unittest
+import http.cookiejar
+from urllib.request import Request
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 import smoke
@@ -38,6 +40,27 @@ class BrowserHarnessTest(unittest.TestCase):
         result = smoke.classify(302, smoke.CALLBACK + "?error=invalid_target&state=SECRET", b"SECRET")
         self.assertEqual(result, "HTTP 302; OAuth error=invalid_target")
         self.assertNotIn("SECRET", smoke.classify(400, "", b'<p>SECRET</p>'))
+
+    def test_secure_cookie_only_for_fixed_lab_origin(self):
+        jar = http.cookiejar.CookieJar(policy=smoke.LoopbackCookiePolicy())
+        jar.set_cookie(http.cookiejar.Cookie(
+            version=0, name="AUTH_SESSION_ID", value="synthetic",
+            port=None, port_specified=False, domain="127.0.0.1",
+            domain_specified=False, domain_initial_dot=False,
+            path="/realms/rc-lab", path_specified=True, secure=True,
+            expires=None, discard=True, comment=None, comment_url=None,
+            rest={"HttpOnly": None}, rfc2109=False))
+        for url, expected in [
+            (smoke.ORIGIN + "/realms/rc-lab/login-actions/authenticate", True),
+            ("http://127.0.0.1:18081/realms/rc-lab/login-actions/authenticate", False),
+            ("http://127.0.0.1:18080/other", False),
+            ("http://localhost:18080/realms/rc-lab/login-actions/authenticate", False),
+            ("http://example.invalid/realms/rc-lab/login-actions/authenticate", False),
+        ]:
+            with self.subTest(url=url):
+                req = Request(url)
+                jar.add_cookie_header(req)
+                self.assertEqual(req.get_header("Cookie") == "AUTH_SESSION_ID=synthetic", expected)
 
     def test_callback_path_must_match(self):
         self.assertFalse(smoke.callback_matches(smoke.CALLBACK + "/extra?code=x", smoke.CALLBACK))

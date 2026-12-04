@@ -57,8 +57,19 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
+class LoopbackCookiePolicy(http.cookiejar.DefaultCookiePolicy):
+    """Emulate browser secure-context handling only for our fixed lab origin."""
+
+    def return_ok_secure(self, cookie, request):
+        parsed = urlsplit(request.get_full_url())
+        if cookie.secure and (parsed.scheme, parsed.netloc) == ("http", "127.0.0.1:18080"):
+            return True
+        return super().return_ok_secure(cookie, request)
+
+
 def opener():
-    return build_opener(ProxyHandler({}), HTTPCookieProcessor(http.cookiejar.CookieJar()), NoRedirect())
+    jar = http.cookiejar.CookieJar(policy=LoopbackCookiePolicy())
+    return build_opener(ProxyHandler({}), HTTPCookieProcessor(jar), NoRedirect())
 
 
 def request(browser, url, form=None, headers=None):
