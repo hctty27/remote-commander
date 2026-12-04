@@ -14,7 +14,7 @@ const adminPage = `<!doctype html>
 <style>
 :root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,sans-serif;background:#0b1020;color:#e8ecf5}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px}
-main{width:min(100%,560px);background:#121a2e;border:1px solid #26324b;border-radius:18px;padding:28px;box-shadow:0 24px 80px #0006}
+main{width:min(100%,880px);background:#121a2e;border:1px solid #26324b;border-radius:18px;padding:28px;box-shadow:0 24px 80px #0006}
 h1{font-size:24px;margin:0 0 8px}p{color:#aab6ce;line-height:1.55}
 label{display:block;font-size:13px;color:#b9c5da;margin:18px 0 7px}
 input{width:100%;padding:12px;border-radius:9px;border:1px solid #34415d;background:#0c1427;color:#fff;font:inherit}
@@ -33,8 +33,10 @@ small{color:#94a3bd}a{color:#9eb4ff}#error{color:#ff9b9b}
 <label for="admin-token">Admin API token</label>
 <input id="admin-token" type="password" autocomplete="off" required minlength="32" placeholder="Paste ADMIN_API_TOKEN">
 <button type="submit">Generate pairing QR</button>
+<button id="refresh-devices" class="secondary" type="button">Refresh devices</button>
 </form>
 <p id="error" role="alert"></p>
+<section aria-label="Devices"><h2>Devices</h2><p id="device-count">Enter admin token and refresh.</p><div id="device-list"></div></section>
 <section id="result" hidden>
 <img id="qr" alt="Device pairing QR code">
 <p id="expires"></p>
@@ -54,8 +56,8 @@ form.addEventListener('submit',async event=>{
  const token=document.getElementById('admin-token').value.trim();
  try{
   const response=await fetch('/api/pairings',{method:'POST',headers:{Authorization:'Bearer '+token}});
+  if(!response.ok)throw new Error('Pairing request failed: HTTP '+response.status);
   const data=await response.json();
-  if(!response.ok)throw new Error(data.error||data.message||'Pairing token creation failed');
   document.getElementById('qr').src=data.qr_png_data_url;
   document.getElementById('token').textContent=data.pairing_token;
   document.getElementById('expires').textContent='Expires: '+new Date(data.expires_at).toLocaleString();
@@ -64,6 +66,37 @@ form.addEventListener('submit',async event=>{
   result.hidden=false;
  }catch(error){errorBox.textContent=error.message||'Request failed';}
 });
+async function refreshDevices(){
+ const token=document.getElementById('admin-token').value.trim();
+ const list=document.getElementById('device-list');
+ list.replaceChildren();errorBox.textContent='';
+ try{
+  const response=await fetch('/api/devices',{headers:{Authorization:'Bearer '+token}});
+  if(!response.ok)throw new Error('Device request failed: HTTP '+response.status);
+  const devices=await response.json();
+  document.getElementById('device-count').textContent=devices.length+' registered · '+devices.filter(d=>d.connected&&!d.revoked).length+' online';
+  for(const device of devices){
+   const panel=document.createElement('article');panel.style.cssText='border:1px solid #2c3953;border-radius:10px;padding:12px;margin:8px 0';
+   const title=document.createElement('strong');title.textContent=device.name+' ('+device.id+')';
+   const status=document.createElement('p');status.textContent=(device.revoked?'Revoked':device.connected?'Online':'Offline')+' · '+device.os+' / '+device.architecture;
+   panel.append(title,status);
+   if(!device.revoked){
+    const button=document.createElement('button');button.className='secondary';button.textContent='Revoke device';
+    button.addEventListener('click',async()=>{
+     if(!window.confirm('Revoke '+device.id+'? This invalidates its credential.'))return;
+     button.disabled=true;
+     try{
+      const result=await fetch('/api/devices/'+encodeURIComponent(device.id)+'/revoke',{method:'POST',headers:{Authorization:'Bearer '+document.getElementById('admin-token').value.trim()}});
+      if(!result.ok)throw new Error('Revocation failed: HTTP '+result.status);
+      await refreshDevices();
+     }catch(e){errorBox.textContent=e.message;button.disabled=false;}
+    });panel.append(button);
+   }
+   list.append(panel);
+  }
+ }catch(e){errorBox.textContent=e.message;document.getElementById('device-count').textContent='Unable to load devices';}
+}
+document.getElementById('refresh-devices').addEventListener('click',refreshDevices);
 document.getElementById('copy-token').addEventListener('click',async()=>{
  const token=document.getElementById('token').textContent;
  try{await navigator.clipboard.writeText(token);}catch{window.prompt('Copy pairing token',token);}
