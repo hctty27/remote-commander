@@ -9,7 +9,6 @@ import (
 
 	"github.com/hctty27/remote-commander/internal/config"
 	"github.com/hctty27/remote-commander/internal/device"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type Server struct {
@@ -71,7 +70,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 func (s *Server) requireBearer(expected string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !validBearer(r, expected) {
-			w.Header().Set("WWW-Authenticate", \`Bearer realm="Remote Commander"\`)
+			w.Header().Set("WWW-Authenticate", "Bearer realm=\"Remote Commander\"")
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
