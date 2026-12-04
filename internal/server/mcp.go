@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/hctty27/remote-commander/internal/device"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -46,9 +45,9 @@ func (s *Server) newMCPHandler() http.Handler {
 	return mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return mcpServer },
 		&mcp.StreamableHTTPOptions{
-			Stateless:            true,
-			JSONResponse:         true,
-			MaxRequestBodyBytes:  1 << 20,
+			Stateless:                    true,
+			JSONResponse:                 true,
+			MaxRequestBodyBytes:          1 << 20,
 			PropagateRequestCancellation: true,
 		},
 	)
@@ -63,5 +62,3 @@ func jsonToolResult(value any) (*mcp.CallToolResult, any, error) {
 		Content: []mcp.Content{&mcp.TextContent{Text: string(payload)}},
 	}, nil, nil
 }
-
-var _ = device.Device{}
