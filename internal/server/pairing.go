@@ -1,7 +1,7 @@
 package server
 
 import (
-	"fmt"
+	"errors"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -91,7 +91,7 @@ func (s *Server) handlePairDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.identities.RedeemPairing(r.Context(), hashSecret(request.PairingToken), info, hashSecret(credential)); err != nil {
-		if err == store.ErrInvalidPairing {
+		if errors.Is(err, store.ErrInvalidPairing) {
 			http.Error(w, "pairing token is invalid, expired, or already used", http.StatusUnauthorized)
 			return
 		}
@@ -122,11 +122,11 @@ func (s *Server) handleDeviceAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.identities.RevokeDevice(r.Context(), deviceID); err != nil {
-		if err == store.ErrDeviceNotFound {
+		if errors.Is(err, store.ErrDeviceNotFound) {
 			http.Error(w, "device not found", http.StatusNotFound)
 			return
 		}
-		http.Error(w, fmt.Sprintf("unable to revoke device credential: %v", err), http.StatusInternalServerError)
+		http.Error(w, "unable to revoke device credential", http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"device_id": deviceID, "revoked": true})
