@@ -26,6 +26,8 @@ func (s *Server) newMCPHandler() http.Handler {
 		Description: "List paired devices authorized for the current account and their connection status. This tool is read-only.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, params *listDevicesParams) (*mcp.CallToolResult, any, error) {
 		devices, err := s.visibleDevices(ctx)
+		outcome:="success";if err!=nil{outcome="error"}
+		if auditErr:=s.auditRead(ctx,"mcp.list_devices","",outcome);auditErr!=nil{return nil,nil,fmt.Errorf("audit unavailable")}
 		if err != nil {
 			return nil, nil, fmt.Errorf("list devices: %w", err)
 		}
@@ -40,6 +42,8 @@ func (s *Server) newMCPHandler() http.Handler {
 			return nil, nil, fmt.Errorf("device_id is required")
 		}
 		d, ok, err := s.visibleDevice(ctx, params.DeviceID)
+		outcome:="success";if err!=nil{outcome="error"}else if !ok{outcome="denied"}
+		if auditErr:=s.auditRead(ctx,"mcp.get_device_status",params.DeviceID,outcome);auditErr!=nil{return nil,nil,fmt.Errorf("audit unavailable")}
 		if err != nil {
 			return nil, nil, fmt.Errorf("get device: %w", err)
 		}

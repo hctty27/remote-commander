@@ -110,7 +110,7 @@ func (p *Postgres) CreatePairing(ctx context.Context, tokenHash []byte, expiresA
 	if _, err := p.pool.Exec(ctx, "DELETE FROM pairing_codes WHERE expires_at < NOW() - INTERVAL '1 day' OR used_at < NOW() - INTERVAL '1 day'"); err != nil {
 		return fmt.Errorf("clean expired pairing codes: %w", err)
 	}
-	_, err := p.pool.Exec(ctx, "INSERT INTO pairing_codes(token_hash, expires_at) VALUES ($1, $2)", tokenHash, expiresAt.UTC())
+	_, err := p.pool.Exec(ctx, "WITH inserted AS (INSERT INTO pairing_codes(token_hash, expires_at) VALUES ($1,$2) RETURNING 1) INSERT INTO audit_events(actor_kind,action,outcome) SELECT 'admin','pairing.create','success' FROM inserted", tokenHash, expiresAt.UTC())
 	if err != nil {
 		return fmt.Errorf("create pairing code: %w", err)
 	}
@@ -138,6 +138,7 @@ func (p *Postgres) RedeemPairing(ctx context.Context, tokenHash []byte, info dev
 	if tag.RowsAffected() != 1 {
 		return ErrDeviceAlreadyExists
 	}
+	if _,err:=tx.Exec(ctx,"INSERT INTO audit_events(actor_kind,action,device_id,outcome) VALUES ('agent','device.pair',$1,'success')",info.ID);err!=nil{return fmt.Errorf("audit pairing: %w",err)}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit device pairing: %w", err)
 	}
@@ -159,7 +160,7 @@ func (p *Postgres) AuthenticateDevice(ctx context.Context, credentialHash []byte
 }
 
 func (p *Postgres) RevokeDevice(ctx context.Context, deviceID string) error {
-	tag, err := p.pool.Exec(ctx, "UPDATE devices SET revoked_at = COALESCE(revoked_at, NOW()), connected = FALSE, updated_at = NOW() WHERE id = $1", deviceID)
+	tag, err := p.pool.Exec(ctx, "WITH changed AS (UPDATE devices SET revoked_at=COALESCE(revoked_at,NOW()),connected=FALSE,updated_at=NOW() WHERE id=$1 RETURNING id) INSERT INTO audit_events(actor_kind,action,device_id,outcome) SELECT 'admin','device.revoke',id,'success' FROM changed", deviceID)
 	if err != nil {
 		return fmt.Errorf("revoke device credential: %w", err)
 	}

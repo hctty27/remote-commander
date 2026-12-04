@@ -8,13 +8,13 @@ import (
 // The grant is bound to the device credential generation. Re-pairing a revoked
 // device never implicitly restores the previous generation's permissions.
 func (p *Postgres) GrantDeviceRead(ctx context.Context, issuer,subject,id string) error {
-	tag,err:=p.pool.Exec(ctx,"INSERT INTO account_device_grants(issuer,subject,device_id,credential_hash) SELECT $1,$2,id,credential_hash FROM devices WHERE id=$3 AND revoked_at IS NULL ON CONFLICT(issuer,subject,device_id) DO UPDATE SET credential_hash=EXCLUDED.credential_hash, created_at=NOW()",issuer,subject,id)
+	tag,err:=p.pool.Exec(ctx,"WITH changed AS (INSERT INTO account_device_grants(issuer,subject,device_id,credential_hash) SELECT $1,$2,id,credential_hash FROM devices WHERE id=$3 AND revoked_at IS NULL ON CONFLICT(issuer,subject,device_id) DO UPDATE SET credential_hash=EXCLUDED.credential_hash,created_at=NOW() RETURNING device_id) INSERT INTO audit_events(actor_kind,issuer,action,device_id,target_subject,outcome) SELECT 'admin',$1,'grant.read',device_id,$2,'success' FROM changed",issuer,subject,id)
 	if err!=nil{return err}
 	if tag.RowsAffected()!=1{return ErrDeviceNotFound}
 	return nil
 }
 func (p *Postgres) RevokeDeviceRead(ctx context.Context, issuer,subject,id string) error {
-	_,err:=p.pool.Exec(ctx,"DELETE FROM account_device_grants WHERE issuer=$1 AND subject=$2 AND device_id=$3",issuer,subject,id)
+	_,err:=p.pool.Exec(ctx,"WITH changed AS (DELETE FROM account_device_grants WHERE issuer=$1 AND subject=$2 AND device_id=$3 RETURNING device_id) INSERT INTO audit_events(actor_kind,issuer,action,device_id,target_subject,outcome) SELECT 'admin',$1,'grant.revoke',$3,$2,'success'",issuer,subject,id)
 	return err
 }
 func (p *Postgres) ListGrantedDevices(ctx context.Context,issuer,subject string)([]device.Device,error){

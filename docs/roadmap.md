@@ -40,7 +40,7 @@
 - [ ] Device and user management UI
 - [ ] Per-device permissions and capability grants (OAuth account-scoped read grants implemented; write grants pending)
 - [ ] Approval workflow for write and execution operations
-- [ ] Append-only audit log and export
+- [ ] Append-only audit log and export (database audit events and administrator cursor query implemented; export UI, retention and named admin identities pending)
 - [ ] Agent service installation for Windows and Linux (native SCM and systemd template added; live lifecycle verification pending)
 - [ ] Agent update and rollback strategy
 
