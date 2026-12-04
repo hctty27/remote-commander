@@ -8,7 +8,6 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"github.com/hctty27/remote-commander/internal/device"
 	"github.com/hctty27/remote-commander/internal/protocol"
 )
 
@@ -79,5 +78,3 @@ func (s *Server) handleAgentConnection(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 }
-
-var _ = device.Info{}
