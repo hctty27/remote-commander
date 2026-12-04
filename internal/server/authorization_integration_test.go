@@ -62,6 +62,9 @@ func TestOAuthIntrospectionMiddleware(t *testing.T) {
 		case "wrong-audience": claims["aud"]="https://other.example/mcp"
 		case "wrong-scope": claims["scope"]="devices:write"
 		case "missing-subject": delete(claims,"sub")
+		case "missing-issuer": delete(claims,"iss")
+		case "wrong-issuer": claims["iss"]="https://other.example"
+		case "missing-expiration": delete(claims,"exp")
 		case "expired": claims["exp"]=time.Now().Add(-time.Minute).Unix()
 		case "unavailable": http.Error(w,"unavailable",503); return
 		case "redirect": http.Redirect(w,r,target.URL,http.StatusTemporaryRedirect); return
@@ -75,7 +78,7 @@ func TestOAuthIntrospectionMiddleware(t *testing.T) {
 	cfg.OAuthIntrospectionURL = issuer.URL
 	handler := New(cfg).mcpAuthorization(http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){w.WriteHeader(204)}))
 	for _, tc := range []struct{token string; status int}{
-		{"",401},{"good",204},{"wrong-audience",401},{"wrong-scope",403},{"missing-subject",401},{"expired",401},
+		{"",401},{"good",204},{"wrong-audience",401},{"wrong-scope",403},{"missing-subject",401},{"missing-issuer",401},{"wrong-issuer",401},{"missing-expiration",401},{"expired",401},
 		{cfg.MCPAccessToken,401},{"unavailable",503},{"redirect",503},{"malformed",503},
 	} {
 		req := httptest.NewRequest("POST","/mcp",nil)

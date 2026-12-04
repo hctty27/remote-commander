@@ -29,7 +29,7 @@
 ## Phase 3 — Remote capabilities
 
 - [ ] Request/response multiplexing over Agent WebSocket (negotiated realtime RPC, local opt-in and runtime MCP tool verified in CI #74)
-- [ ] File listing, metadata and bounded file reads (opt-in single shared directory catalog implemented; no recursive paths or content reads; CI pending)
+- [ ] File listing, metadata and bounded file reads (opt-in single shared directory catalog, bounded metadata and literal filename search implemented; CI passed at 57d7fbd; no recursive paths or content reads)
 - [ ] File upload/download with chunking and resumability
 - [ ] Command execution with explicit device_id
 - [ ] Long-running process lifecycle and output streaming

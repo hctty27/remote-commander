@@ -25,7 +25,9 @@ func TestOAuthAuthorizationClaims(t *testing.T) {
 		{"wrong issuer",introspectionResponse{Active:true,Audience:json.RawMessage("\""+resource+"\""),Issuer:"https://other.example.com",Scope:"devices:read"},false,false},
 		{"expired",introspectionResponse{Active:true,Audience:json.RawMessage("\""+resource+"\""),Expires:now.Unix()-1,Scope:"devices:read"},false,false},
 		{"future",introspectionResponse{Active:true,Audience:json.RawMessage("\""+resource+"\""),NotBefore:now.Unix()+60,Scope:"devices:read"},false,false},
-		{"wrong scope",introspectionResponse{Active:true,Audience:json.RawMessage("\""+resource+"\""),Scope:"devices:write"},true,false},
+		{"missing issuer",introspectionResponse{Active:true,Audience:json.RawMessage("\""+resource+"\""),Scope:"devices:read",Expires:now.Unix()+60},false,false},
+		{"missing expiration",introspectionResponse{Active:true,Audience:json.RawMessage("\""+resource+"\""),Issuer:issuer,Scope:"devices:read"},false,false},
+		{"wrong scope",introspectionResponse{Active:true,Audience:json.RawMessage("\""+resource+"\""),Issuer:issuer,Expires:now.Unix()+60,Scope:"devices:write"},true,false},
 	}{
 		t.Run(tc.name,func(t *testing.T){
 			valid,scoped:=tc.claims.authorized(resource,issuer,now)

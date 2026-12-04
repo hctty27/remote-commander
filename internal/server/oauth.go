@@ -55,7 +55,7 @@ func (s *Server) mcpAuthorization(next http.Handler) http.Handler {
 		principal := accountIdentity{Issuer:s.cfg.OAuthIssuer, Subject:result.Subject}
 		ctx:=context.WithValue(r.Context(), accountContextKey{}, principal)
 		_,catalogScoped:=result.authorizedScope(s.resourceURL(),s.cfg.OAuthIssuer,sharedCatalogScope,time.Now())
-		if catalogScoped&&result.Issuer==s.cfg.OAuthIssuer&&result.Expires>time.Now().Unix(){ctx=context.WithValue(ctx,sharedCatalogScopeKey{},true)}
+		if catalogScoped&&result.Expires>time.Now().Unix(){ctx=context.WithValue(ctx,sharedCatalogScopeKey{},true)}
 		next.ServeHTTP(w,r.WithContext(ctx))
 	})
 }
@@ -83,7 +83,8 @@ func (r introspectionResponse) authorized(resource,issuer string,now time.Time)(
 }
 
 func (r introspectionResponse) authorizedScope(resource,issuer,requiredScope string,now time.Time)(bool,bool){
-	if !r.Active || (r.Issuer!="" && r.Issuer!=issuer) || (r.Expires!=0 && r.Expires<=now.Unix()) || r.NotBefore>now.Unix(){return false,false}
+	// Remote Commander requires explicit issuer and expiration on every OAuth token.
+	if !r.Active || issuer=="" || r.Issuer!=issuer || r.Expires<=now.Unix() || r.NotBefore>now.Unix(){return false,false}
 	var aud []string
 	if json.Unmarshal(r.Audience,&aud)!=nil {
 		var single string
