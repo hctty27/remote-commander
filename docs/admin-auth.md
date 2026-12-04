@@ -1,0 +1,5 @@
+# Named administrator authorization
+
+Production requires ADMIN_OAUTH_SUBJECTS (exact subjects from configured issuer), and ADMIN_API_TOKEN must be empty. Configure the authorization provider to issue short-lived access tokens with audience PUBLIC_BASE_URL/admin and scope admin:manage. The separate admin resource is not the MCP resource. Reviewer tokens use their existing independent audience and scope. No static credential fallback exists when named admin mode is enabled. Origin checks apply to browser admin API calls.
+
+The current admin page accepts a manually obtained access token, kept in the page only. It is not an interactive OAuth login or a complete user registration system. The identity provider must be configured and tested before use. The approval pane displays metadata only, not operation arguments or a decision button. Mutation audit records for pairing creation, device revoke and read grant changes now carry authenticated admin identity in the same database statement. An admin.request event records authorized request admission (not a successful mutation); if recording fails, the request is denied. No tokens or request bodies are logged.

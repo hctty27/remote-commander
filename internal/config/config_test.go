@@ -52,6 +52,9 @@ func TestProductionRequiresHTTPS(t *testing.T) {
 	cfg.OAuthClientID = "resource"
 	cfg.OAuthClientSecret = "test-only-secret"
 	cfg.MCPAccessToken = ""
+	if err := cfg.Validate(); err == nil {t.Fatal("production must reject shared admin credentials")}
+	cfg.AdminAPIToken=""
+	cfg.AdminSubjects=[]string{"administrator-subject"}
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("expected production https URL to pass, got %v", err)
 	}

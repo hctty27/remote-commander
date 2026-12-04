@@ -24,7 +24,7 @@
 - [ ] OAuth 2.1 authorization server for MCP clients
 - [ ] Protected Resource Metadata and Authorization Server Metadata
 - [ ] OAuth client consent, scopes and refresh-token rotation
-- [ ] User login and admin session management
+- [ ] User login and admin session management (named OAuth admin API implemented; interactive login/session and provider registration pending)
 
 ## Phase 3 — Remote capabilities
 
@@ -39,7 +39,7 @@
 
 - [ ] Device and user management UI
 - [ ] Per-device permissions and capability grants (OAuth account-scoped read grants implemented; write grants pending)
-- [ ] Approval workflow for write and execution operations (in-memory model and PostgreSQL approval repository added; named OAuth reviewer metadata API added; decision UI, exact argument review, live authorization and dispatch pending)
+- [ ] Approval workflow for write and execution operations (in-memory model and PostgreSQL approval repository added; named OAuth reviewer metadata API added; metadata review UI added; decision UI, exact argument review, live authorization and dispatch pending)
 - [ ] Append-only audit log and export (database audit events and administrator cursor query implemented; audit browsing UI added; export, retention and named admin identities pending)
 - [ ] Agent service installation for Windows and Linux (native SCM, systemd template and local checksum-verified registration helpers added; live lifecycle verification pending)
 - [ ] Agent update and rollback strategy

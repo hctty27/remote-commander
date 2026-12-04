@@ -18,6 +18,7 @@ type Config struct {
 	OAuthClientID string
 	OAuthClientSecret string
 	ApprovalReviewerSubjects []string
+	AdminSubjects []string
 	MCPAccessToken         string
 	AdminAPIToken          string
 	AgentHeartbeatInterval time.Duration
@@ -35,6 +36,7 @@ func Load() (Config, error) {
 		OAuthClientID: strings.TrimSpace(os.Getenv("OAUTH_INTROSPECTION_CLIENT_ID")),
 		OAuthClientSecret: os.Getenv("OAUTH_INTROSPECTION_CLIENT_SECRET"),
 		ApprovalReviewerSubjects: strings.Fields(os.Getenv("APPROVAL_REVIEWER_SUBJECTS")),
+		AdminSubjects: strings.Fields(os.Getenv("ADMIN_OAUTH_SUBJECTS")),
 		MCPAccessToken:          strings.TrimSpace(os.Getenv("MCP_ACCESS_TOKEN")),
 		AdminAPIToken:           strings.TrimSpace(os.Getenv("ADMIN_API_TOKEN")),
 		AgentHeartbeatInterval: 15 * time.Second,
@@ -76,7 +78,7 @@ func (c Config) Validate() error {
 	if c.OAuthIssuer == "" && len(c.MCPAccessToken) < 32 {
 		return fmt.Errorf("MCP_ACCESS_TOKEN must contain at least 32 characters")
 	}
-	if len(c.AdminAPIToken) < 32 {
+	if len(c.AdminSubjects)==0 && len(c.AdminAPIToken) < 32 {
 		return fmt.Errorf("ADMIN_API_TOKEN must contain at least 32 characters")
 	}
 	if c.MCPAccessToken != "" && c.MCPAccessToken == c.AdminAPIToken { return fmt.Errorf("MCP and admin credentials must be different") }
@@ -85,6 +87,13 @@ func (c Config) Validate() error {
 			u, err := url.Parse(raw); if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" { return fmt.Errorf("OAuth issuer and introspection URL must be absolute HTTPS URLs without user info, query or fragment") }
 		}
 		if c.OAuthClientID == "" || c.OAuthClientSecret == "" { return fmt.Errorf("OAuth introspection credentials required") }
+	}
+	if len(c.AdminSubjects)>0 {
+		if c.OAuthIssuer=="" || len(c.AdminSubjects)>100 {return fmt.Errorf("admin subjects require OAuth and at most 100 entries")}
+		if c.AdminAPIToken!="" {return fmt.Errorf("remove ADMIN_API_TOKEN when ADMIN_OAUTH_SUBJECTS is configured")}
+		for _,subject:=range c.AdminSubjects {
+			if subject==""||len(subject)>255||strings.ContainsAny(subject,"\r\n\t ") {return fmt.Errorf("invalid admin subject")}
+		}
 	}
 	if len(c.ApprovalReviewerSubjects)>0 {
 		if c.OAuthIssuer=="" {return fmt.Errorf("approval reviewers require OAuth")}
@@ -111,8 +120,8 @@ func (c Config) Validate() error {
 		if c.OAuthIssuer == "" {
 			return fmt.Errorf("production requires OAuth; static MCP tokens are development only")
 		}
-		if strings.HasPrefix(c.AdminAPIToken, "replace-with-") {
-			return fmt.Errorf("ADMIN_API_TOKEN must not use the example credential")
+		if len(c.AdminSubjects)==0 || c.AdminAPIToken!="" {
+			return fmt.Errorf("production requires named OAuth administrators; shared admin token is development only")
 		}
 	}
 	return nil

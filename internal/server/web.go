@@ -28,10 +28,10 @@ small{color:#94a3bd}a{color:#9eb4ff}#error{color:#ff9b9b}
 </head>
 <body><main>
 <h1>Remote Commander</h1>
-<p>Create a short-lived, one-time pairing QR code. Your admin token is used only for this page session and is not stored.</p>
+<p>Create a short-lived, one-time pairing QR code. Use an OAuth access token for the admin resource and admin:manage scope. Shared administrator tokens are for local development only. The token is not saved by this page.</p>
 <form id="form">
-<label for="admin-token">Admin API token</label>
-<input id="admin-token" type="password" autocomplete="off" required minlength="32" placeholder="Paste ADMIN_API_TOKEN">
+<label for="admin-token">Administrator access token</label>
+<input id="admin-token" type="password" autocomplete="off" required placeholder="Paste administrator OAuth access token">
 <button type="submit">Generate pairing QR</button>
 <button id="refresh-devices" class="secondary" type="button">Refresh devices</button>
 </form>
@@ -56,6 +56,15 @@ small{color:#94a3bd}a{color:#9eb4ff}#error{color:#ff9b9b}
 <button id="next-audit" class="secondary" type="button" disabled>Older events</button>
 <p id="audit-status" role="status"></p>
 <div id="audit-list"></div>
+</section>
+<section aria-label="Approval review">
+<h2>Approval review</h2>
+<p>Use a separate authorized reviewer token. Only approval metadata is available; decisions are not enabled.</p>
+<label for="review-token">Reviewer access token</label>
+<input id="review-token" type="password" autocomplete="off">
+<button id="refresh-review" type="button" class="secondary">Refresh approvals</button>
+<p id="review-status" role="status"></p>
+<div id="review-list"></div>
 </section>
 <section id="result" hidden>
 <img id="qr" alt="Device pairing QR code">
@@ -171,6 +180,28 @@ document.getElementById('admin-token').addEventListener('input',()=>{
  document.getElementById('device-count').textContent='Refresh devices.';
  result.hidden=true;document.getElementById('token').textContent='';
  document.getElementById('qr').removeAttribute('src');document.getElementById('pair-link').removeAttribute('href');document.getElementById('pair-link').textContent='';grantStatus.textContent='';auditStatus.textContent='';
+});
+const reviewInput=document.getElementById('review-token');
+const reviewList=document.getElementById('review-list');
+const reviewStatus=document.getElementById('review-status');
+let reviewVersion=0;
+reviewInput.addEventListener('input',()=>{reviewVersion++;reviewList.replaceChildren();reviewStatus.textContent='';});
+document.getElementById('refresh-review').addEventListener('click',async()=>{
+ const version=++reviewVersion;
+ reviewList.replaceChildren();reviewStatus.textContent='Loading…';
+ try{
+  const response=await fetch('/api/approval-review?limit=50',{headers:{Authorization:'Bearer '+reviewInput.value.trim()}});
+  if(!response.ok)throw new Error('Review request failed: HTTP '+response.status);
+  const rows=await response.json();
+  if(version!==reviewVersion)return;
+  for(const item of rows){
+   const panel=document.createElement('article');
+   const title=document.createElement('strong');title.textContent=item.kind+' · '+item.state;
+   const detail=document.createElement('p');detail.textContent=[item.device_id,item.subject,item.reviewer,new Date(item.expires_at).toLocaleString()].filter(Boolean).join(' · ');
+   panel.append(title,detail);reviewList.append(panel);
+  }
+  reviewStatus.textContent=rows.length+' approvals';
+ }catch(e){if(version===reviewVersion)reviewStatus.textContent=e.message;}
 });
 document.getElementById('copy-token').addEventListener('click',async()=>{
  const token=document.getElementById('token').textContent;
