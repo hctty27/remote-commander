@@ -37,6 +37,26 @@ small{color:#94a3bd}a{color:#9eb4ff}#error{color:#ff9b9b}
 </form>
 <p id="error" role="alert"></p>
 <section aria-label="Devices"><h2>Devices</h2><p id="device-count">Enter admin token and refresh.</p><div id="device-list"></div></section>
+<section aria-label="Account access">
+<h2>Account access</h2>
+<p>Grant only read access to an exact OAuth subject and device ID.</p>
+<form id="grant-form">
+<label for="grant-subject">OAuth subject</label>
+<input id="grant-subject" required maxlength="255" autocomplete="off">
+<label for="grant-device">Device ID</label>
+<input id="grant-device" required maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,63}" autocomplete="off">
+<button type="submit" value="PUT">Grant read access</button>
+<button type="submit" value="DELETE" class="secondary">Revoke read access</button>
+</form>
+<p id="grant-status" role="status"></p>
+</section>
+<section aria-label="Audit log">
+<h2>Audit log</h2>
+<button id="refresh-audit" class="secondary" type="button">Refresh audit</button>
+<button id="next-audit" class="secondary" type="button" disabled>Older events</button>
+<p id="audit-status" role="status"></p>
+<div id="audit-list"></div>
+</section>
 <section id="result" hidden>
 <img id="qr" alt="Device pairing QR code">
 <p id="expires"></p>
@@ -97,6 +117,61 @@ async function refreshDevices(){
  }catch(e){errorBox.textContent=e.message;document.getElementById('device-count').textContent='Unable to load devices';}
 }
 document.getElementById('refresh-devices').addEventListener('click',refreshDevices);
+const grantForm=document.getElementById('grant-form');
+const grantStatus=document.getElementById('grant-status');
+grantForm.addEventListener('submit',async e=>{
+ e.preventDefault();
+ const method=e.submitter?.value;
+ if(method!=='PUT' && method!=='DELETE')return;
+ const subject=document.getElementById('grant-subject').value;
+ const device_id=document.getElementById('grant-device').value;
+ if(!window.confirm((method==='PUT'?'Grant':'Revoke')+' read access for '+subject+' on '+device_id+'?'))return;
+ const buttons=grantForm.querySelectorAll('button');
+ buttons.forEach(b=>b.disabled=true);grantStatus.textContent='Submitting…';
+ try{
+  const response=await fetch('/api/access-grants',{method,headers:{Authorization:'Bearer '+document.getElementById('admin-token').value.trim(),'Content-Type':'application/json'},body:JSON.stringify({subject,device_id})});
+  if(!response.ok)throw new Error('Request failed: HTTP '+response.status);
+  grantStatus.textContent=method==='PUT'?'Read access granted.':'Read access revoked.';
+ }catch(error){grantStatus.textContent=error.message;}
+ finally{buttons.forEach(b=>b.disabled=false);}
+});
+let auditCursor=null;
+let auditBusy=false;
+const auditList=document.getElementById('audit-list');
+const auditStatus=document.getElementById('audit-status');
+const auditNext=document.getElementById('next-audit');
+async function loadAudit(older){
+ if(auditBusy || (older && auditCursor===null))return;
+ auditBusy=true;auditNext.disabled=true;
+ if(!older){auditList.replaceChildren();auditCursor=null;}
+ auditStatus.textContent='Loading…';
+ try{
+  const query=new URLSearchParams({limit:'50'});
+  if(older)query.set('before',String(auditCursor));
+  const response=await fetch('/api/audit?'+query,{headers:{Authorization:'Bearer '+document.getElementById('admin-token').value.trim()}});
+  if(!response.ok)throw new Error('Audit request failed: HTTP '+response.status);
+  const events=await response.json();
+  for(const item of events){
+   const row=document.createElement('article');row.style.cssText='border:1px solid #2c3953;border-radius:10px;padding:12px;margin:8px 0;overflow-wrap:anywhere';
+   const title=document.createElement('strong');title.textContent=item.action+' · '+item.outcome;
+   const detail=document.createElement('p');detail.textContent=[new Date(item.occurred_at).toLocaleString(),item.actor_kind,item.subject,item.device_id,item.target_subject].filter(Boolean).join(' · ');
+   row.append(title,detail);auditList.append(row);
+  }
+  auditCursor=events.length===50?events[events.length-1].id:null;
+  auditStatus.textContent=events.length?'Showing '+auditList.childElementCount+' events.':'No more events.';
+ }catch(error){auditStatus.textContent=error.message;}
+ finally{auditBusy=false;auditNext.disabled=auditCursor===null;}
+}
+document.getElementById('refresh-audit').addEventListener('click',()=>loadAudit(false));
+auditNext.addEventListener('click',()=>loadAudit(true));
+// Clear sensitive displayed data when the operator replaces the admin credential.
+document.getElementById('admin-token').addEventListener('input',()=>{
+ auditList.replaceChildren();auditCursor=null;auditNext.disabled=true;
+ document.getElementById('device-list').replaceChildren();
+ document.getElementById('device-count').textContent='Refresh devices.';
+ result.hidden=true;document.getElementById('token').textContent='';
+ document.getElementById('qr').removeAttribute('src');document.getElementById('pair-link').removeAttribute('href');document.getElementById('pair-link').textContent='';grantStatus.textContent='';auditStatus.textContent='';
+});
 document.getElementById('copy-token').addEventListener('click',async()=>{
  const token=document.getElementById('token').textContent;
  try{await navigator.clipboard.writeText(token);}catch{window.prompt('Copy pairing token',token);}
