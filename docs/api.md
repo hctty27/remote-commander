@@ -2,6 +2,9 @@
 
 All production endpoints must be served over HTTPS/WSS.
 
+- ` + bt + `GET /admin` + bt + `: minimal admin page for generating pairing QR codes. The admin token is entered in the browser and held only in page memory.
+- ` + bt + `GET /pair#token=...` + bt + `: QR destination page. The fragment is not sent to the server; browser JavaScript reads it locally.
+
 ## Admin: create a pairing token
 
 ~~~http
@@ -19,7 +22,7 @@ Returns HTTP 201:
 }
 ~~~
 
-The raw token is returned once. The URL fragment prevents browsers from sending the token in the HTTP request. The QR UI can encode this URL.
+The raw token is returned once. The response also contains ` + bt + `qr_png_data_url` + bt + ` for the browser UI. The URL fragment prevents browsers from sending the token in the HTTP request. The built-in `/admin` page creates the QR code; `/pair` reads the fragment locally and displays copyable setup instructions.
 
 ## Agent: redeem pairing token
 
