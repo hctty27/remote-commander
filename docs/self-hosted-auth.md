@@ -27,3 +27,14 @@ Alternatively set OAUTH_ISSUER and OAUTH_INTROSPECTION_URL. No client secrets or
 A successful result does not certify the provider or implement login: actual resource binding, claims, client registration, redirect validation, PKCE enforcement, consent and refresh/revocation still require end-to-end tests. Keycloak's documented ChatGPT CIMD incompatibility remains a production blocker. Do not add a metadata normalization workaround that relaxes security.
 
 References: https://www.rfc-editor.org/rfc/rfc8414.html and https://www.keycloak.org/securing-apps/mcp-authz-server.
+
+## Pre-registered ChatGPT client and token probe (2026-12-04)
+
+OpenAI documents three client registration choices: CIMD, DCR, and pre-registered clients. Keycloak's documented CIMD incompatibility does not establish that all three modes fail. First evaluate a dedicated pre-registered client in the isolated lab, using the exact redirect URI shown by the ChatGPT connection setup. Use authorization code + S256 PKCE, consent, no wildcard redirect URIs, no password grant, and a distinct introspection client. Keep public registration and unrestricted DCR disabled. Do not assume that pre-registration fixes resource indicators or that a particular ChatGPT account exposes the required configuration.
+
+Configure the resource identifier as the exact MCP URL and ensure the provider binds the access token audience to it; verify the token using the resource server contract. Do not share an admin audience with MCP. The identity provider manages credentials; Remote Commander grants device permissions by issuer and subject.
+
+After obtaining a test access token via a real client login, use the operator-only authcheck command with -token-stdin, -resource and -scope. It reads the access token from stdin (not argv), and uses OAUTH_INTROSPECTION_CLIENT_ID and OAUTH_INTROSPECTION_CLIENT_SECRET from the local environment. Supply only an isolated test token to a trusted, explicitly configured introspection endpoint. The discovery check must pass first; redirects are forbidden and the output contains boolean validation results, not token, secret, subject or raw response. Verify invalid audience, expired/revoked token, wrong scope and separate admin audience too. A valid token probe is not an end-to-end PKCE, refresh, consent or browser login test.
+
+OpenAI reference: https://developers.openai.com/plugins/build/auth
+Keycloak reference: https://www.keycloak.org/securing-apps/mcp-authz-server

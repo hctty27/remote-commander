@@ -1,5 +1,6 @@
 // Package authcheck validates a configured, trusted provider's public OAuth
-// discovery metadata. It never submits credentials or initiates login.
+// discovery metadata and optionally checks a separately obtained access token.
+// Discovery itself never submits credentials or initiates login.
 package authcheck
 
 import (
@@ -24,7 +25,9 @@ type Metadata struct {
  CodeChallengeMethods []string `json:"code_challenge_methods_supported"`
  ResponseTypes []string `json:"response_types_supported"`
  GrantTypes []string `json:"grant_types_supported,omitempty"`
+ TokenAuthMethods []string `json:"token_endpoint_auth_methods_supported,omitempty"`
  IntrospectionAuthMethods []string `json:"introspection_endpoint_auth_methods_supported,omitempty"`
+ AuthorizationResponseIssuerSupported bool `json:"authorization_response_iss_parameter_supported,omitempty"`
  ClientMetadataSupported bool `json:"client_id_metadata_document_supported,omitempty"`
 }
 
@@ -93,6 +96,9 @@ func validate(m Metadata,issuer,expectedIntrospection string)([]string,error){
  if len(m.IntrospectionAuthMethods)>0&&!slices.Contains(m.IntrospectionAuthMethods,"client_secret_basic"){return nil,errors.New("provider does not advertise client_secret_basic for introspection")}
  if len(m.IntrospectionAuthMethods)==0{warnings=append(warnings,"Introspection client authentication method not advertised; verify client_secret_basic in a live test.")}
  if m.RegistrationEndpoint!=""{if _,err:=httpsURL(m.RegistrationEndpoint);err!=nil{return nil,errors.New("invalid registration endpoint")}}
+ if len(m.TokenAuthMethods)==0{warnings=append(warnings,"Token endpoint authentication methods not advertised; verify the intended client configuration.")}
+ if m.ClientMetadataSupported&&!slices.Contains(m.TokenAuthMethods,"none")&&!slices.Contains(m.TokenAuthMethods,"private_key_jwt"){warnings=append(warnings,"CIMD advertised without an authentication method supported by ChatGPT; test a pre-registered client instead.")}
+ if !m.AuthorizationResponseIssuerSupported{warnings=append(warnings,"Authorization response issuer identification not advertised; use the exact callback URI provided by the client.")}
  if !m.ClientMetadataSupported&&m.RegistrationEndpoint==""{warnings=append(warnings,"Neither CIMD nor dynamic registration advertised; verify secure pre-registration with each client.")}
  if !slices.Contains(m.GrantTypes,"refresh_token"){warnings=append(warnings,"Refresh grant not explicitly advertised; verify rotation and revocation in live tests.")}
  warnings=append(warnings,"Metadata only: actual client onboarding, token audience, issuer, expiry, scopes, PKCE enforcement and refresh behavior remain unverified.")
