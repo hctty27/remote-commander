@@ -9,7 +9,8 @@ import (
  "github.com/hctty27/remote-commander/internal/protocol"
 )
 
-func runRealtime(parent context.Context,conn *websocket.Conn,interval time.Duration)error{
+func runRealtime(parent context.Context,conn *websocket.Conn,cfg Config)error{
+ interval:=cfg.HeartbeatInterval
  ctx,cancel:=context.WithCancel(parent);defer cancel()
  done:=make(chan struct{})
  defer func(){cancel();<-done}()
@@ -37,7 +38,7 @@ func runRealtime(parent context.Context,conn *websocket.Conn,interval time.Durat
    lastAck=time.Now()
   case protocol.MessageRPCRequest:
    if msg.Request==nil||msg.Response!=nil||!protocol.ValidRequestID(msg.Request.ID){return fmt.Errorf("invalid RPC request")}
-   response:=runtimeRPC(*msg.Request)
+   response:=localRPC(cfg,*msg.Request)
    if err:=write(protocol.AgentMessage{Type:protocol.MessageRPCResponse,Response:&response});err!=nil{return err}
   default:return fmt.Errorf("unsupported message")
   }

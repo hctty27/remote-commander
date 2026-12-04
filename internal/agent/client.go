@@ -19,6 +19,7 @@ type Config struct {
 	Token             string
 	HeartbeatInterval time.Duration
 	EnableRuntimeInfo bool
+ SharedDirectory string
 }
 
 func Run(ctx context.Context, cfg Config, logf func(string, ...any)) error {
@@ -69,14 +70,14 @@ func runSession(ctx context.Context, cfg Config) error {
 	header := make(http.Header)
 	header.Set("Authorization", "Bearer "+cfg.Token)
 	options:=&websocket.DialOptions{HTTPHeader: header, HTTPClient: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	if cfg.EnableRuntimeInfo {options.Subprotocols=[]string{protocol.RPCSubprotocol}}
+	if cfg.EnableRuntimeInfo || cfg.SharedDirectory!="" {options.Subprotocols=[]string{protocol.RPCSubprotocol}}
 	conn, _, err := websocket.Dial(ctx, endpoint, options)
 	if err != nil {
 		return fmt.Errorf("connect to control plane: %w", err)
 	}
 	defer conn.Close(websocket.StatusNormalClosure, "agent stopping")
 	conn.SetReadLimit(64<<10)
-	if conn.Subprotocol()==protocol.RPCSubprotocol && cfg.EnableRuntimeInfo {return runRealtime(ctx,conn,cfg.HeartbeatInterval)}
+	if conn.Subprotocol()==protocol.RPCSubprotocol && (cfg.EnableRuntimeInfo||cfg.SharedDirectory!="") {return runRealtime(ctx,conn,cfg)}
 
 	for {
 		if err := wsjson.Write(ctx, conn, protocol.AgentMessage{

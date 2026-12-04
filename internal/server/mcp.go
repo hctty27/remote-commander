@@ -62,6 +62,15 @@ func (s *Server) newMCPHandler() http.Handler {
 		if err!=nil{return nil,nil,err}
 		return jsonToolResult(info)
 	})
+	mcp.AddTool(mcpServer,&mcp.Tool{
+		Name:"list_shared_directory",
+		Description:"List a bounded set of names in the single locally configured shared directory. Requires OAuth files:catalog scope and device grant. No paths, file contents, recursion or writes.",
+	},func(ctx context.Context,req *mcp.CallToolRequest,params *getDeviceStatusParams)(*mcp.CallToolResult,any,error){
+		if params==nil{return nil,nil,fmt.Errorf("device_id is required")}
+		catalog,err:=s.sharedCatalog(ctx,params.DeviceID)
+		if err!=nil{return nil,nil,err}
+		return jsonToolResult(catalog)
+	})
 	return mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return mcpServer },
 		&mcp.StreamableHTTPOptions{

@@ -30,7 +30,7 @@ func (s *Server) handleProtectedResourceMetadata(w http.ResponseWriter, r *http.
 	writeJSON(w,200,map[string]any{
 		"resource": s.resourceURL(),
 		"authorization_servers": []string{s.cfg.OAuthIssuer},
-		"scopes_supported": []string{mcpReadScope},
+		"scopes_supported": []string{mcpReadScope,sharedCatalogScope},
 		"bearer_methods_supported": []string{"header"},
 	})
 }
@@ -53,7 +53,10 @@ func (s *Server) mcpAuthorization(next http.Handler) http.Handler {
 			return
 		}
 		principal := accountIdentity{Issuer:s.cfg.OAuthIssuer, Subject:result.Subject}
-		next.ServeHTTP(w,r.WithContext(context.WithValue(r.Context(), accountContextKey{}, principal)))
+		ctx:=context.WithValue(r.Context(), accountContextKey{}, principal)
+		_,catalogScoped:=result.authorizedScope(s.resourceURL(),s.cfg.OAuthIssuer,sharedCatalogScope,time.Now())
+		if catalogScoped&&result.Issuer==s.cfg.OAuthIssuer&&result.Expires>time.Now().Unix(){ctx=context.WithValue(ctx,sharedCatalogScopeKey{},true)}
+		next.ServeHTTP(w,r.WithContext(ctx))
 	})
 }
 

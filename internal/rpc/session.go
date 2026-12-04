@@ -36,7 +36,7 @@ type Session struct {
 func New()*Session{return &Session{pending:make(map[string]*pending),closed:make(chan struct{}),ready:make(chan struct{},1)}}
 
 func(s *Session)Call(ctx context.Context,method string)(protocol.RPCResponse,error){
- if method!=protocol.MethodRuntimeInfo{return protocol.RPCResponse{},ErrUnsupported}
+ if method!=protocol.MethodRuntimeInfo&&method!=protocol.MethodSharedCatalog{return protocol.RPCResponse{},ErrUnsupported}
  ctx,cancel:=context.WithTimeout(ctx,MaxWait);defer cancel()
  if err:=ctx.Err();err!=nil{return protocol.RPCResponse{},err}
  random:=make([]byte,16)
@@ -81,7 +81,7 @@ func(s *Session)Deliver(r protocol.RPCResponse)bool{
  if !r.Valid(){return false}
  s.mu.Lock();defer s.mu.Unlock()
  p:=s.pending[r.ID]
- if s.stopped||p==nil||!p.sent{return false}
+ if s.stopped||p==nil||!p.sent||!r.Matches(p.request.Method){return false}
  select{case p.result<-r:p.sent=false;return true;default:return false}
 }
 
