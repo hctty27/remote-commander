@@ -130,7 +130,7 @@ function command(){
   "$env:DEVICE_NAME = "+quote(name),
   "$env:PAIRING_TOKEN = "+quote(pairingToken),
   ".\\remote-commander-agent.exe"
- ].join("\\n");
+ ].join("\n");
 }
 document.getElementById('copy').addEventListener('click',async()=>{
  try{await navigator.clipboard.writeText(pairingToken);}catch{window.prompt('Copy pairing token',pairingToken);}
