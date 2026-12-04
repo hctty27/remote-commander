@@ -9,15 +9,21 @@
 - [x] Agent heartbeat and reconnect loop
 - [x] Read-only MCP tools: list devices and get device status
 - [x] GitHub Actions test/build workflow
-- [ ] Verify CI on GitHub Actions
 
 ## Phase 2 — Identity and persistence
 
-- [ ] PostgreSQL schema and repository layer
-- [ ] One-time device pairing codes and QR pairing flow
-- [ ] Per-device credentials, rotation and revocation
+- [x] PostgreSQL schema and repository layer
+- [x] Automatic, versioned SQL migrations
+- [x] One-time, expiring device pairing token API
+- [x] Atomic single-use pairing redemption
+- [x] Per-device random credentials (hashes only in PostgreSQL)
+- [x] Device credential revocation
+- [x] Agent local credential persistence
+- [x] PostgreSQL integration tests in CI
+- [ ] Browser-based QR pairing UI
 - [ ] OAuth 2.1 authorization server for MCP clients
 - [ ] Protected Resource Metadata and Authorization Server Metadata
+- [ ] OAuth client consent, scopes and refresh-token rotation
 - [ ] User login and admin session management
 
 ## Phase 3 — Remote capabilities
@@ -34,7 +40,7 @@
 - [ ] Device and user management UI
 - [ ] Per-device permissions and capability grants
 - [ ] Approval workflow for write and execution operations
-- [ ] Audit log and export
+- [ ] Append-only audit log and export
 - [ ] Agent service installation for Windows and Linux
 - [ ] Agent update and rollback strategy
 
