@@ -77,7 +77,16 @@ func (p *Postgres) Migrate(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("begin migration %s: %w", name, err)
 		}
-		if _, err = tx.Exec(ctx, string(script)); err == nil {
+		for _, statement := range strings.Split(string(script), ";") {
+			statement = strings.TrimSpace(statement)
+			if statement == "" {
+				continue
+			}
+			if _, err = tx.Exec(ctx, statement); err != nil {
+				break
+			}
+		}
+		if err == nil {
 			_, err = tx.Exec(ctx, "INSERT INTO schema_migrations(version) VALUES ($1)", name)
 		}
 		if err != nil {
@@ -97,6 +106,9 @@ func (p *Postgres) MarkAllDisconnected(ctx context.Context) error {
 }
 
 func (p *Postgres) CreatePairing(ctx context.Context, tokenHash []byte, expiresAt time.Time) error {
+	if _, err := p.pool.Exec(ctx, "DELETE FROM pairing_codes WHERE expires_at < NOW() - INTERVAL '1 day' OR used_at < NOW() - INTERVAL '1 day'"); err != nil {
+		return fmt.Errorf("clean expired pairing codes: %w", err)
+	}
 	_, err := p.pool.Exec(ctx, "INSERT INTO pairing_codes(token_hash, expires_at) VALUES ($1, $2)", tokenHash, expiresAt.UTC())
 	if err != nil {
 		return fmt.Errorf("create pairing code: %w", err)
