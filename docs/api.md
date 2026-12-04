@@ -2,8 +2,8 @@
 
 All production endpoints must be served over HTTPS/WSS.
 
-- ` + bt + `GET /admin` + bt + `: minimal admin page for generating pairing QR codes. The admin token is entered in the browser and held only in page memory.
-- ` + bt + `GET /pair#token=...` + bt + `: QR destination page. The fragment is not sent to the server; browser JavaScript reads it locally.
+- `GET /admin`: minimal admin page for generating pairing QR codes. The admin token is entered in the browser and held only in page memory.
+- `GET /pair#token=...`: QR destination page. The fragment is not sent to the server; browser JavaScript reads it locally.
 
 ## Admin: create a pairing token
 
@@ -18,11 +18,12 @@ Returns HTTP 201:
 {
   "pairing_token": "<one-time-token>",
   "pairing_url": "https://remote-commander.hcsi.cc/pair#token=<one-time-token>",
+  "qr_png_data_url": "data:image/png;base64,...",
   "expires_at": "2026-12-04T12:00:00Z"
 }
 ~~~
 
-The raw token is returned once. The response also contains ` + bt + `qr_png_data_url` + bt + ` for the browser UI. The URL fragment prevents browsers from sending the token in the HTTP request. The built-in `/admin` page creates the QR code; `/pair` reads the fragment locally and displays copyable setup instructions.
+The raw token is returned once. The response also contains `qr_png_data_url` for the browser UI. The URL fragment prevents browsers from sending the token in the HTTP request. The built-in `/admin` page creates the QR code; `/pair` reads the fragment locally and displays copyable setup instructions.
 
 ## Agent: redeem pairing token
 
