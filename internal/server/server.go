@@ -57,6 +57,7 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux.Handle("/api/approval-review",s.requireMCPOrigin(s.requireApprovalReviewer(http.HandlerFunc(s.handleApprovalReview))))
 	mux.Handle("/api/audit",s.requireAdmin(http.HandlerFunc(s.handleAudit)))
+	mux.Handle("/api/capability-grants",s.requireAdmin(http.HandlerFunc(s.handleCapabilityGrants)))
 	mux.Handle("/api/access-grants", s.requireAdmin( http.HandlerFunc(s.handleAccessGrants)))
 	mux.Handle("/api/devices", s.requireAdmin( http.HandlerFunc(s.handleListDevices)))
 	mux.Handle("/api/pairings", s.requireAdmin( http.HandlerFunc(s.handleCreatePairing)))

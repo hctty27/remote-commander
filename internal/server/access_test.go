@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+ "time"
 	"github.com/hctty27/remote-commander/internal/device"
 )
 type testAccessStore struct {*fakePairing; granted bool}
@@ -44,7 +45,7 @@ func TestOAuthMCPAccountIsolationOverHTTP(t *testing.T) {
 	issuer:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
 		if err:=r.ParseForm();err!=nil{http.Error(w,"bad request",400);return}
 		sub:=r.Form.Get("token")
-		_ = json.NewEncoder(w).Encode(map[string]any{"active":true,"aud":strings.TrimRight(cfg.PublicBaseURL,"/")+"/mcp","iss":cfg.OAuthIssuer,"sub":sub,"scope":"devices:read"})
+		_ = json.NewEncoder(w).Encode(map[string]any{"active":true,"aud":strings.TrimRight(cfg.PublicBaseURL,"/")+"/mcp","iss":cfg.OAuthIssuer,"sub":sub,"scope":"devices:read","exp":time.Now().Add(time.Minute).Unix()})
 	}))
 	defer issuer.Close()
 	cfg.OAuthIntrospectionURL=issuer.URL

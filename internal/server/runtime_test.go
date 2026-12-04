@@ -41,6 +41,8 @@ func TestRuntimeAgentEndToEnd(t *testing.T){
  }
  principal:=func(subject string)context.Context{return context.WithValue(ctx,accountContextKey{},accountIdentity{Issuer:cfg.OAuthIssuer,Subject:subject})}
  if _,err:=s.runtimeInfo(principal("bob"),id);err==nil{t.Fatal("ungranted account read runtime")}
+ if _,err:=s.runtimeInfo(principal("alice"),id);err==nil{t.Fatal("device visibility grant allowed runtime without operation capability")}
+ if err:=p.GrantDeviceCapability(ctx,cfg.OAuthIssuer,"alice",id,store.CapabilityRuntimeRead);err!=nil{t.Fatal(err)}
  result,err:=s.runtimeInfo(principal("alice"),id)
  if err!=nil||result==nil||result.LogicalCPU<=0{t.Fatalf("runtime result=%v err=%v",result,err)}
  if err:=p.RevokeDeviceRead(ctx,cfg.OAuthIssuer,"alice",id);err!=nil{t.Fatal(err)}

@@ -6,10 +6,11 @@ import (
  "time"
  "github.com/hctty27/remote-commander/internal/protocol"
  "github.com/hctty27/remote-commander/internal/rpc"
+ "github.com/hctty27/remote-commander/internal/store"
 )
 
 type generationAccessStore interface {
- HasDeviceReadGeneration(context.Context,string,string,string,[]byte)(bool,error)
+ HasDeviceCapabilityGeneration(context.Context,string,string,string,[]byte,string)(bool,error)
 }
 
 func(s *Server) runtimeInfo(ctx context.Context,id string)(*protocol.RuntimeInfo,error){
@@ -25,6 +26,8 @@ func(s *Server) readAgentRPC(ctx context.Context,id,method,action string)(result
  }()
  account,ok:=ctx.Value(accountContextKey{}).(accountIdentity)
  if !ok||s.cfg.OAuthIssuer==""||account.Issuer!=s.cfg.OAuthIssuer||!validSubject(account.Subject)||!pairingDeviceIDPattern.MatchString(id){return nil,errors.New("device unavailable or access denied")}
+ capability:=""
+ switch method {case protocol.MethodRuntimeInfo:capability=store.CapabilityRuntimeRead;case protocol.MethodSharedCatalog:capability=store.CapabilityCatalogRead;default:return nil,errors.New("unsupported operation")}
  access,ok:=s.persistence.(generationAccessStore)
  if !ok{return nil,errors.New("access store unavailable")}
  sessionID,generation,ok:=s.devices.CurrentSession(id)
@@ -32,7 +35,7 @@ func(s *Server) readAgentRPC(ctx context.Context,id,method,action string)(result
  verify:=func()(bool,error){
   current,_,exists:=s.devices.CurrentSession(id)
   if !exists||current!=sessionID{return false,nil}
-  return access.HasDeviceReadGeneration(ctx,account.Issuer,account.Subject,id,generation)
+  return access.HasDeviceCapabilityGeneration(ctx,account.Issuer,account.Subject,id,generation,capability)
  }
  allowed,e:=verify()
  if e!=nil{outcome="error";return nil,errors.New("access verification unavailable")}
