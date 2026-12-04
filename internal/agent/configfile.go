@@ -53,8 +53,26 @@ func SaveCredentials(credentials SavedCredentials) (string, error) {
 	if err := file.Close(); err != nil {
 		return "", fmt.Errorf("close agent credentials: %w", err)
 	}
+
+	backup := path + ".bak"
+	_ = os.Remove(backup)
+	hadPrevious := false
+	if _, err := os.Stat(path); err == nil {
+		if err := os.Rename(path, backup); err != nil {
+			return "", fmt.Errorf("backup previous agent credentials: %w", err)
+		}
+		hadPrevious = true
+	} else if !os.IsNotExist(err) {
+		return "", fmt.Errorf("inspect previous agent credentials: %w", err)
+	}
 	if err := os.Rename(tmp, path); err != nil {
+		if hadPrevious {
+			_ = os.Rename(backup, path)
+		}
 		return "", fmt.Errorf("install agent credentials: %w", err)
+	}
+	if hadPrevious {
+		_ = os.Remove(backup)
 	}
 	if err := os.Chmod(path, 0600); err != nil {
 		return "", fmt.Errorf("set agent credential file permissions: %w", err)
