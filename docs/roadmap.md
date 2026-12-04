@@ -46,8 +46,8 @@
 
 ## Phase 5 — Release and deployment
 
-- [ ] Cross-platform build matrix (workflow configured; verify successful run)
-- [ ] Native Windows Agent tests and SHA-256 release artifacts (workflow configured)
+- [x] Cross-platform build matrix (verified in CI #65)
+- [x] Native Windows Agent tests and SHA-256 build artifacts (CI #65; tagged release still pending)
 - [ ] Container image publication to GHCR
 - [ ] SBOM and dependency scanning
 - [ ] End-to-end MCP client compatibility tests

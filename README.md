@@ -52,7 +52,7 @@ deploy/
 Copy `.env.example` to `.env` and set:
 
 - `DATABASE_URL`: an existing PostgreSQL database. The application does not create a database container.
-- `MCP_ACCESS_TOKEN`: temporary static MCP bearer token; OAuth 2.1 authorization is not implemented yet.
+- `MCP_ACCESS_TOKEN`: temporary static MCP bearer token for local development only. Production requires the OAuth resource-server configuration.
 - `ADMIN_API_TOKEN`: admin API bearer token used to create pairing codes and revoke devices.
 - `PUBLIC_BASE_URL`: canonical HTTPS origin in production.
 
@@ -128,7 +128,8 @@ Pairing requires HTTPS except for localhost development. The device credential i
 | POST | `/api/agent/pair` | Pairing token in JSON body | Redeem token and issue device credential |
 | POST | `/api/devices/{device_id}/revoke` | Admin bearer | Revoke a device credential |
 | GET | `/agent/connect` | Per-device bearer | Agent WSS connection |
-| POST | `/mcp` | Temporary MCP bearer | MCP Streamable HTTP |
+| PUT / DELETE | `/api/access-grants` | Admin bearer | Grant or revoke account read access |
+| POST | `/mcp` | OAuth bearer (static token only in development) | MCP Streamable HTTP |
 
 ## Docker
 
@@ -144,7 +145,7 @@ The application binds to `127.0.0.1:8080` on the host. Terminate TLS at the exis
 
 - Pairing codes are random, time-limited, single-use and stored as SHA-256 hashes.
 - Device credentials are random, unique per device, stored as hashes and revocable.
-- MCP and admin credentials are separate. Static MCP bearer auth is temporary; OAuth 2.1 and MCP authorization metadata are not yet implemented.
+- MCP and admin credentials are separate. Static MCP bearer auth is development-only; the external OAuth resource-server integration supports resource metadata and account grants, but token issuance remains external.
 - Agent requests are authenticated before a WebSocket session is accepted.
 - The Agent currently accepts heartbeat messages only. There is no remote Shell, process execution, arbitrary file access or file write capability yet.
 - Remote execution must not be enabled before per-user/device authorization, explicit approval, audit records, cancellation, resource limits and execution isolation are implemented.
@@ -160,12 +161,12 @@ The application binds to `127.0.0.1:8080` on the host. Terminate TLS at the exis
 
 ## OAuth integration (development)
 
-Optional resource-server mode is available using a trusted external or independently self-hosted OAuth authorization server with RFC 7662 introspection. Set all four `OAUTH_*` variables in `.env.example`. The MCP endpoint advertises RFC 9728 metadata, requires audience `https://remote-commander.hcsi.cc/mcp` (or the configured public origin plus `/mcp`) and scope `devices:read`. Static MCP bearer authentication is disabled in this mode. The issuer must enforce client registration, PKCE, consent, access-token issuance and account restrictions; only grant the scope to authorized administrators. All scope holders can read the entire device inventory in this development build. No built-in authorization server or multi-user authorization is implemented yet. See `docs/oauth.md`.
+Optional resource-server mode is available using a trusted external or independently self-hosted OAuth authorization server with RFC 7662 introspection. Set all four `OAUTH_*` variables in `.env.example`. The MCP endpoint advertises RFC 9728 metadata, requires audience `https://remote-commander.hcsi.cc/mcp` (or the configured public origin plus `/mcp`) and scope `devices:read`. Static MCP bearer authentication is disabled in this mode. The issuer must enforce client registration, PKCE, consent, access-token issuance and account restrictions; only grant the scope to authorized administrators. Scope holders can read only explicitly granted devices; a nonempty stable subject is required. The built-in authorization server and account management UI are not implemented yet. See `docs/oauth.md`.
 
 The `/admin` page now supports refreshing device inventory and explicit credential revocation using the separate admin API token.
 
 ## Agent build and release
 
-CI runs Linux race/PostgreSQL checks and native Windows Agent tests before building Linux/Windows amd64 and arm64 binaries. Download the remote-commander-agents artifact from a successful workflow and verify SHA256SUMS. These are unsigned development artifacts, not Windows installers or services. The tag workflow publishes an official GitHub release only when a v-prefixed tag points to a commit reachable from main and all CI checks pass. No deployment is triggered. APP_ENV=production requires configured OAuth; static MCP tokens are development-only. A real authorization server and account/device grants remain prerequisites for public use.
+CI runs Linux race/PostgreSQL checks and native Windows Agent tests before building Linux/Windows amd64 and arm64 binaries. Download the remote-commander-agents artifact from a successful workflow and verify SHA256SUMS. These are unsigned development artifacts with native Windows service support, not installers. The tag workflow publishes an official GitHub release only when a v-prefixed tag points to a commit reachable from main and all CI checks pass. No deployment is triggered. APP_ENV=production requires configured OAuth; static MCP tokens are development-only. A real authorization server, explicit device grants, and live compatibility tests remain prerequisites for public use.
 
 Account-scoped OAuth read access now defaults to deny and requires explicit per-device grants via /api/access-grants. See docs/oauth.md. For background Agent setup and the native Windows SCM/systemd unit, see docs/agent-service.md. No service is automatically installed.

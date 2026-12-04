@@ -49,3 +49,15 @@ func TestSaveAndLoadCredentials(t *testing.T) {
 		t.Fatal("credential path should be absolute")
 	}
 }
+
+func TestExplicitCredentialsPath(t *testing.T) {
+	path:=filepath.Join(t.TempDir(),"state","agent.json")
+	t.Setenv("AGENT_CONFIG_PATH",path)
+	want:=SavedCredentials{ServerURL:"https://remote-commander.hcsi.cc",DeviceID:"service-test",Token:"device-token-with-at-least-32-characters"}
+	got,err:=SaveCredentials(want)
+	if err!=nil || got!=path{t.Fatalf("save at explicit path: %q %v",got,err)}
+	loaded,err:=LoadCredentials()
+	if err!=nil || loaded!=want{t.Fatal("explicit credentials did not round trip")}
+	t.Setenv("AGENT_CONFIG_PATH","relative/agent.json")
+	if _,err:=CredentialsPath();err==nil{t.Fatal("relative credential path accepted")}
+}
