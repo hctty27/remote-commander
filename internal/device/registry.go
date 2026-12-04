@@ -16,6 +16,7 @@ type Info struct {
 	OS           string
 	Architecture string
 	AgentVersion string
+	CredentialHash []byte
 }
 
 type Device struct {
@@ -32,15 +33,17 @@ type Device struct {
 
 type Repository interface {
 	UpsertDevice(ctx context.Context, info Info, now time.Time) (Device, error)
-	TouchDevice(ctx context.Context, deviceID string, now time.Time) error
-	DisconnectDevice(ctx context.Context, deviceID string, now time.Time) error
+	TouchDevice(ctx context.Context, deviceID string, credentialHash []byte, now time.Time) error
+	DisconnectDevice(ctx context.Context, deviceID string, credentialHash []byte, now time.Time) error
 	GetDevice(ctx context.Context, deviceID string) (Device, bool, error)
 	ListDevices(ctx context.Context) ([]Device, error)
 }
 
+type session struct { id string; credentialHash []byte }
+
 type Registry struct {
 	mu       sync.RWMutex
-	sessions map[string]string
+	sessions map[string]session
 	repo     Repository
 }
 
@@ -52,7 +55,7 @@ func NewRegistryWithRepository(repo Repository) *Registry {
 	if repo == nil {
 		repo = NewMemoryRepository()
 	}
-	return &Registry{sessions: make(map[string]string), repo: repo}
+	return &Registry{sessions: make(map[string]session), repo: repo}
 }
 
 func (r *Registry) Connect(ctx context.Context, info Info) (string, Device, error) {
@@ -60,34 +63,36 @@ func (r *Registry) Connect(ctx context.Context, info Info) (string, Device, erro
 	if err != nil {
 		return "", Device{}, err
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	now := time.Now().UTC()
 	d, err := r.repo.UpsertDevice(ctx, info, now)
 	if err != nil {
 		return "", Device{}, fmt.Errorf("persist connected device: %w", err)
 	}
-	r.mu.Lock()
-	r.sessions[info.ID] = sessionID
-	r.mu.Unlock()
+	r.sessions[info.ID] = session{id:sessionID, credentialHash:append([]byte(nil), info.CredentialHash...)}
 	return sessionID, d, nil
 }
 
 func (r *Registry) Heartbeat(ctx context.Context, deviceID, sessionID string) bool {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	if current, ok := r.sessions[deviceID]; !ok || current != sessionID {
+	current, ok := r.sessions[deviceID]
+	if !ok || current.id != sessionID {
 		return false
 	}
-	return r.repo.TouchDevice(ctx, deviceID, time.Now().UTC()) == nil
+	return r.repo.TouchDevice(ctx, deviceID, current.credentialHash, time.Now().UTC()) == nil
 }
 
 func (r *Registry) Disconnect(ctx context.Context, deviceID, sessionID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if current, ok := r.sessions[deviceID]; !ok || current != sessionID {
+	current, ok := r.sessions[deviceID]
+	if !ok || current.id != sessionID {
 		return
 	}
 	delete(r.sessions, deviceID)
-	_ = r.repo.DisconnectDevice(ctx, deviceID, time.Now().UTC())
+	_ = r.repo.DisconnectDevice(ctx, deviceID, current.credentialHash, time.Now().UTC())
 }
 
 func (r *Registry) Get(ctx context.Context, deviceID string) (Device, bool, error) {
@@ -123,7 +128,7 @@ func (m *MemoryRepository) UpsertDevice(_ context.Context, info Info, now time.T
 	return d, nil
 }
 
-func (m *MemoryRepository) TouchDevice(_ context.Context, deviceID string, now time.Time) error {
+func (m *MemoryRepository) TouchDevice(_ context.Context, deviceID string, credentialHash []byte, now time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	d, ok := m.devices[deviceID]
@@ -136,7 +141,7 @@ func (m *MemoryRepository) TouchDevice(_ context.Context, deviceID string, now t
 	return nil
 }
 
-func (m *MemoryRepository) DisconnectDevice(_ context.Context, deviceID string, _ time.Time) error {
+func (m *MemoryRepository) DisconnectDevice(_ context.Context, deviceID string, _ []byte, _ time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	d, ok := m.devices[deviceID]
