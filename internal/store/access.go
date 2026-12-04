@@ -25,3 +25,10 @@ func (p *Postgres) ListGrantedDevices(ctx context.Context,issuer,subject string)
 	for rows.Next(){var d device.Device;if err:=rows.Scan(&d.ID,&d.Name,&d.OS,&d.Architecture,&d.AgentVersion,&d.Connected,&d.ConnectedAt,&d.LastSeenAt,&d.CreatedAt,&d.Revoked);err!=nil{return nil,err};out=append(out,d)}
 	return out,rows.Err()
 }
+
+// HasDeviceReadGeneration checks live grant and exact credential generation.
+func(p *Postgres) HasDeviceReadGeneration(ctx context.Context,issuer,subject,id string,generation []byte)(bool,error){
+ var ok bool
+ err:=p.pool.QueryRow(ctx,"SELECT EXISTS(SELECT 1 FROM devices d JOIN account_device_grants g ON d.id=g.device_id AND d.credential_hash=g.credential_hash WHERE d.id=$1 AND d.credential_hash=$2 AND d.revoked_at IS NULL AND d.connected AND g.issuer=$3 AND g.subject=$4)",id,generation,issuer,subject).Scan(&ok)
+ return ok,err
+}

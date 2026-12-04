@@ -179,3 +179,9 @@ func randomID() (string, error) {
 	}
 	return hex.EncodeToString(value), nil
 }
+
+// CurrentSession returns a copy of the active credential generation.
+func(r *Registry) CurrentSession(deviceID string)(string,[]byte,bool){
+ r.mu.RLock();defer r.mu.RUnlock()
+ s,ok:=r.sessions[deviceID];return s.id,append([]byte(nil),s.credentialHash...),ok
+}

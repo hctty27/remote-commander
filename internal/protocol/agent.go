@@ -6,6 +6,8 @@ const (
 	MessageHeartbeat    = "heartbeat"
 	MessageHeartbeatAck = "heartbeat_ack"
 	MessageRPCResponse = "rpc_response"
+	MessageRPCRequest = "rpc_request"
+	RPCSubprotocol = "remote-commander.rpc.v1"
 )
 
 type AgentMessage struct {

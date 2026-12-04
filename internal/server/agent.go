@@ -39,7 +39,7 @@ func (s *Server) handleAgentConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := websocket.Accept(w, r, nil)
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols:[]string{protocol.RPCSubprotocol}})
 	if err != nil {
 		return
 	}
@@ -52,8 +52,26 @@ func (s *Server) handleAgentConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rpcSession:=rpc.New()
-	s.rpcSessions.Store(sessionID,rpcSession)
-	defer func(){rpcSession.Close();s.rpcSessions.Delete(sessionID)}()
+	realtime:=conn.Subprotocol()==protocol.RPCSubprotocol
+	sessionCtx,stopSession:=context.WithCancel(r.Context())
+	writerDone:=make(chan struct{})
+	if realtime {
+		s.rpcSessions.Store(sessionID,rpcSession)
+		go func(){
+			defer close(writerDone)
+			for{
+				select{case <-sessionCtx.Done():return;case <-rpcSession.Ready():}
+				for request:=rpcSession.Next();request!=nil;request=rpcSession.Next(){
+					if !s.devices.Heartbeat(sessionCtx,info.ID,sessionID){stopSession();return}
+					writeCtx,stop:=context.WithTimeout(sessionCtx,5*time.Second)
+					err:=wsjson.Write(writeCtx,conn,protocol.AgentMessage{Type:protocol.MessageRPCRequest,Request:request})
+					stop()
+					if err!=nil{stopSession();return}
+				}
+			}
+		}()
+	}else{close(writerDone)}
+	defer func(){stopSession();rpcSession.Close();s.rpcSessions.Delete(sessionID);<-writerDone}()
 	log.Printf("agent connected: device_id=%s os=%s arch=%s", registered.ID, registered.OS, registered.Architecture)
 	defer func() {
 		disconnectCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -63,7 +81,7 @@ func (s *Server) handleAgentConnection(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	for {
-		readCtx, cancel := context.WithTimeout(r.Context(), 3*s.cfg.AgentHeartbeatInterval+5*time.Second)
+		readCtx, cancel := context.WithTimeout(sessionCtx, 3*s.cfg.AgentHeartbeatInterval+5*time.Second)
 		var message protocol.AgentMessage
 		err := wsjson.Read(readCtx, conn, &message)
 		cancel()
@@ -79,14 +97,14 @@ func (s *Server) handleAgentConnection(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if message.Type==protocol.MessageRPCResponse{
-			if message.Request!=nil||message.Response==nil||!message.Response.Valid(){
+			if !realtime||message.Request!=nil||message.Response==nil||!message.Response.Valid(){
 				_ = conn.Close(websocket.StatusPolicyViolation,"invalid RPC response");return
 			}
 			rpcSession.Deliver(*message.Response)
 			continue
 		}
 		if message.Request!=nil||message.Response!=nil{_ = conn.Close(websocket.StatusPolicyViolation,"invalid heartbeat");return}
-		ack := protocol.AgentMessage{Type: protocol.MessageHeartbeatAck, ServerAt: time.Now().UTC(),Request:rpcSession.Next()}
+		ack := protocol.AgentMessage{Type: protocol.MessageHeartbeatAck, ServerAt: time.Now().UTC()}
 		writeCtx,stop:=context.WithTimeout(r.Context(),5*time.Second)
 		err=wsjson.Write(writeCtx,conn,ack)
 		stop()

@@ -29,10 +29,11 @@ type Session struct {
  pending map[string]*pending
  queue []string
  closed chan struct{}
+ ready chan struct{}
  stopped bool
 }
 
-func New()*Session{return &Session{pending:make(map[string]*pending),closed:make(chan struct{})}}
+func New()*Session{return &Session{pending:make(map[string]*pending),closed:make(chan struct{}),ready:make(chan struct{},1)}}
 
 func(s *Session)Call(ctx context.Context,method string)(protocol.RPCResponse,error){
  if method!=protocol.MethodRuntimeInfo{return protocol.RPCResponse{},ErrUnsupported}
@@ -46,6 +47,7 @@ func(s *Session)Call(ctx context.Context,method string)(protocol.RPCResponse,err
  if s.stopped{s.mu.Unlock();return protocol.RPCResponse{},ErrClosed}
  if len(s.pending)>=MaxPending{s.mu.Unlock();return protocol.RPCResponse{},ErrBusy}
  s.pending[id]=p;s.queue=append(s.queue,id)
+ select{case s.ready<-struct{}{}:default:}
  s.mu.Unlock()
  defer func(){
   s.mu.Lock();defer s.mu.Unlock()
@@ -87,3 +89,6 @@ func(s *Session)Close(){
  s.mu.Lock();defer s.mu.Unlock()
  if !s.stopped{s.stopped=true;close(s.closed);s.queue=nil;clear(s.pending)}
 }
+
+// Ready coalesces queue wakeups; callers drain Next until nil.
+func(s *Session)Ready()<-chan struct{}{return s.ready}

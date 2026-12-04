@@ -18,6 +18,7 @@ type Config struct {
 	DeviceID          string
 	Token             string
 	HeartbeatInterval time.Duration
+	EnableRuntimeInfo bool
 }
 
 func Run(ctx context.Context, cfg Config, logf func(string, ...any)) error {
@@ -67,11 +68,15 @@ func runSession(ctx context.Context, cfg Config) error {
 	}
 	header := make(http.Header)
 	header.Set("Authorization", "Bearer "+cfg.Token)
-	conn, _, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{HTTPHeader: header, HTTPClient: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}})
+	options:=&websocket.DialOptions{HTTPHeader: header, HTTPClient: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	if cfg.EnableRuntimeInfo {options.Subprotocols=[]string{protocol.RPCSubprotocol}}
+	conn, _, err := websocket.Dial(ctx, endpoint, options)
 	if err != nil {
 		return fmt.Errorf("connect to control plane: %w", err)
 	}
 	defer conn.Close(websocket.StatusNormalClosure, "agent stopping")
+	conn.SetReadLimit(64<<10)
+	if conn.Subprotocol()==protocol.RPCSubprotocol && cfg.EnableRuntimeInfo {return runRealtime(ctx,conn,cfg.HeartbeatInterval)}
 
 	for {
 		if err := wsjson.Write(ctx, conn, protocol.AgentMessage{
@@ -90,6 +95,7 @@ func runSession(ctx context.Context, cfg Config) error {
 			return fmt.Errorf("unexpected control-plane message %q", ack.Type)
 		}
 		if ack.Request != nil {
+			if !cfg.EnableRuntimeInfo {return fmt.Errorf("RPC capability disabled")}
 			if !protocol.ValidRequestID(ack.Request.ID) {return fmt.Errorf("invalid RPC request ID")}
 			response:=runtimeRPC(*ack.Request)
 			writeCtx,stop:=context.WithTimeout(ctx,5*time.Second)
