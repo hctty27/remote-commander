@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
@@ -123,10 +122,3 @@ func agentEndpoint(baseURL string) (string, error) {
 	return u.String(), nil
 }
 
-func hostname() string {
-	value, err := os.Hostname()
-	if err != nil {
-		return "unknown-device"
-	}
-	return value
-}
