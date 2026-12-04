@@ -1,0 +1,10 @@
+.git
+.github
+.env
+.env.*
+!.env.example
+coverage.out
+dist/
+bin/
+web/node_modules/
+web/dist/
