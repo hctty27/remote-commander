@@ -1,0 +1,177 @@
+package server
+
+import (
+	"net/http"
+	"strings"
+)
+
+const adminPage = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Remote Commander · Pair a device</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,sans-serif;background:#0b1020;color:#e8ecf5}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px}
+main{width:min(100%,560px);background:#121a2e;border:1px solid #26324b;border-radius:18px;padding:28px;box-shadow:0 24px 80px #0006}
+h1{font-size:24px;margin:0 0 8px}p{color:#aab6ce;line-height:1.55}
+label{display:block;font-size:13px;color:#b9c5da;margin:18px 0 7px}
+input{width:100%;padding:12px;border-radius:9px;border:1px solid #34415d;background:#0c1427;color:#fff;font:inherit}
+button{cursor:pointer;border:0;border-radius:9px;background:#6b8cff;color:#071126;padding:12px 16px;font-weight:700;margin-top:14px}
+button.secondary{background:#273550;color:#e8ecf5}
+#result{margin-top:24px;padding-top:22px;border-top:1px solid #2a3650}
+#qr{display:block;width:256px;height:256px;max-width:100%;margin:14px auto;background:#fff;border-radius:8px}
+code{display:block;overflow-wrap:anywhere;background:#0b1222;border:1px solid #2c3953;border-radius:8px;padding:12px;color:#dce5ff}
+small{color:#94a3bd}a{color:#9eb4ff}#error{color:#ff9b9b}
+</style>
+</head>
+<body><main>
+<h1>Remote Commander</h1>
+<p>Create a short-lived, one-time pairing QR code. Your admin token is used only for this page session and is not stored.</p>
+<form id="form">
+<label for="admin-token">Admin API token</label>
+<input id="admin-token" type="password" autocomplete="off" required minlength="32" placeholder="Paste ADMIN_API_TOKEN">
+<button type="submit">Generate pairing QR</button>
+</form>
+<p id="error" role="alert"></p>
+<section id="result" hidden>
+<img id="qr" alt="Device pairing QR code">
+<p id="expires"></p>
+<label>One-time pairing token</label>
+<code id="token"></code>
+<button class="secondary" id="copy-token" type="button">Copy token</button>
+<p><a id="pair-link" rel="noopener" target="_blank">Open pairing instructions</a></p>
+<small>Scan this QR code on the device you want to pair. The QR opens a page that reveals the one-time token; the Agent then exchanges it for a unique device credential.</small>
+</section>
+</main>
+<script nonce="__NONCE__">
+const form=document.getElementById('form');
+const errorBox=document.getElementById('error');
+const result=document.getElementById('result');
+form.addEventListener('submit',async event=>{
+ event.preventDefault();errorBox.textContent='';result.hidden=true;
+ const token=document.getElementById('admin-token').value.trim();
+ try{
+  const response=await fetch('/api/pairings',{method:'POST',headers:{Authorization:'Bearer '+token}});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||data.message||'Pairing token creation failed');
+  document.getElementById('qr').src=data.qr_png_data_url;
+  document.getElementById('token').textContent=data.pairing_token;
+  document.getElementById('expires').textContent='Expires: '+new Date(data.expires_at).toLocaleString();
+  document.getElementById('pair-link').href=data.pairing_url;
+  document.getElementById('pair-link').textContent=data.pairing_url;
+  result.hidden=false;
+ }catch(error){errorBox.textContent=error.message||'Request failed';}
+});
+document.getElementById('copy-token').addEventListener('click',async()=>{
+ const token=document.getElementById('token').textContent;
+ try{await navigator.clipboard.writeText(token);}catch{window.prompt('Copy pairing token',token);}
+});
+</script>
+</body></html>`
+
+const pairPage = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Remote Commander · Device pairing</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,sans-serif;background:#0b1020;color:#e8ecf5}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px}
+main{width:min(100%,600px);background:#121a2e;border:1px solid #26324b;border-radius:18px;padding:28px}
+h1{font-size:24px;margin:0 0 8px}p{color:#aab6ce;line-height:1.55}
+code,pre{display:block;overflow-wrap:anywhere;white-space:pre-wrap;background:#0b1222;border:1px solid #2c3953;border-radius:8px;padding:12px;color:#dce5ff}
+button{cursor:pointer;border:0;border-radius:9px;background:#6b8cff;color:#071126;padding:12px 16px;font-weight:700;margin-top:12px}
+label{display:block;font-size:13px;color:#b9c5da;margin:16px 0 7px}
+input{width:100%;padding:12px;border-radius:9px;border:1px solid #34415d;background:#0c1427;color:#fff;font:inherit}
+#error{color:#ff9b9b}
+</style>
+</head>
+<body><main>
+<h1>Pair this device</h1>
+<p>This short-lived token is used once to register a Remote Commander Agent. It is not sent to this page's server in the URL; it is read locally from the URL fragment.</p>
+<div id="error" role="alert"></div>
+<section id="pairing" hidden>
+<label>One-time pairing token</label>
+<code id="token"></code>
+<button id="copy" type="button">Copy pairing token</button>
+<label for="device-id">Device ID</label>
+<input id="device-id" value="my-device" maxlength="64">
+<label for="device-name">Device name</label>
+<input id="device-name" value="My Device" maxlength="128">
+<p>On the target computer, open PowerShell and run the following after downloading/building the Agent:</p>
+<pre id="command"></pre>
+<button id="copy-command" type="button">Copy PowerShell command</button>
+<p>For production, run the signed Agent executable rather than <code>go run</code>.</p>
+</section>
+</main>
+<script nonce="__NONCE__">
+const params=new URLSearchParams(location.hash.slice(1));
+const pairingToken=params.get('token')||'';
+const error=document.getElementById('error');
+const section=document.getElementById('pairing');
+if(pairingToken.length<32){error.textContent='This pairing link is missing or invalid. Generate a new QR code from the admin page.';}
+else{
+ document.getElementById('token').textContent=pairingToken;
+ section.hidden=false;
+}
+function command(){
+ const server=location.origin;
+ const id=document.getElementById('device-id').value.trim();
+ const name=document.getElementById('device-name').value.trim();
+ const quote=value=>"'"+value.replace(/'/g,"''")+"'";
+ return "$env:SERVER_URL = "+quote(server)+"
+"+
+ "$env:DEVICE_ID = "+quote(id)+"
+"+
+ "$env:DEVICE_NAME = "+quote(name)+"
+"+
+ "$env:PAIRING_TOKEN = "+quote(pairingToken)+"
+"+
+ ".\remote-commander-agent.exe";
+}
+document.getElementById('copy').addEventListener('click',async()=>{
+ try{await navigator.clipboard.writeText(pairingToken);}catch{window.prompt('Copy pairing token',pairingToken);}
+});
+document.getElementById('copy-command').addEventListener('click',async()=>{
+ const value=command();document.getElementById('command').textContent=value;
+ try{await navigator.clipboard.writeText(value);}catch{window.prompt('Copy PowerShell command',value);}
+});
+document.getElementById('device-id').addEventListener('input',()=>document.getElementById('command').textContent=command());
+document.getElementById('device-name').addEventListener('input',()=>document.getElementById('command').textContent=command());
+</script>
+</body></html>`
+
+func (s *Server) handleAdminPage(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	servePairingHTML(w, adminPage)
+}
+
+func (s *Server) handlePairPage(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	servePairingHTML(w, pairPage)
+}
+
+func servePairingHTML(w http.ResponseWriter, page string) {
+	nonce, err := newSecret()
+	if err != nil {
+		http.Error(w, "unable to render page", http.StatusInternalServerError)
+		return
+	}
+	page = strings.ReplaceAll(page, "__NONCE__", nonce)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(page))
+}
