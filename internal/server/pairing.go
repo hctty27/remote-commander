@@ -95,7 +95,11 @@ func (s *Server) handlePairDevice(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "pairing token is invalid, expired, or already used", http.StatusUnauthorized)
 			return
 		}
-		http.Error(w, "pairing could not be completed; the device ID may already exist", http.StatusConflict)
+		if errors.Is(err, store.ErrDeviceAlreadyExists) {
+			http.Error(w, "device ID is already registered", http.StatusConflict)
+			return
+		}
+		http.Error(w, "unable to complete device pairing", http.StatusInternalServerError)
 		return
 	}
 
