@@ -152,8 +152,8 @@ func TestAdminPairingIssuesSingleUseCredentialAndQR(t *testing.T) {
 		t.Fatalf("invalid device credential response: %+v", paired)
 	}
 	hash := sha256.Sum256([]byte(paired.DeviceToken))
-	if _, ok := persistence.AuthenticateDevice(context.Background(), hash[:]); !ok {
-		t.Fatal("new device credential should authenticate")
+	if _, ok, err := persistence.AuthenticateDevice(context.Background(), hash[:]); err != nil || !ok {
+		t.Fatalf("new device credential should authenticate: ok=%v err=%v", ok, err)
 	}
 
 	replayRequest := httptest.NewRequest(http.MethodPost, "/api/agent/pair", bytes.NewReader(body))
@@ -171,8 +171,8 @@ func TestAdminPairingIssuesSingleUseCredentialAndQR(t *testing.T) {
 	if revokeResponse.Code != http.StatusOK {
 		t.Fatalf("revoke device: status=%d body=%s", revokeResponse.Code, revokeResponse.Body.String())
 	}
-	if _, ok := persistence.AuthenticateDevice(context.Background(), hash[:]); ok {
-		t.Fatal("revoked credential must no longer authenticate")
+	if _, ok, err := persistence.AuthenticateDevice(context.Background(), hash[:]); err != nil || ok {
+		t.Fatalf("revoked credential must no longer authenticate: ok=%v err=%v", ok, err)
 	}
 }
 
@@ -188,9 +188,7 @@ func TestAdminAndPairPagesSetSecurityHeaders(t *testing.T) {
 		if rec.Header().Get("Content-Security-Policy") == "" || rec.Header().Get("X-Frame-Options") != "DENY" {
 			t.Fatalf("%s: missing page security headers", path)
 		}
-		if !strings.Contains(rec.Body.String(), "__NONCE__") {
-			// The nonce placeholder must be replaced with a fresh value.
-		} else {
+		if strings.Contains(rec.Body.String(), "__NONCE__") {
 			t.Fatalf("%s: CSP nonce placeholder was not replaced", path)
 		}
 	}
