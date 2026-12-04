@@ -15,3 +15,15 @@ Keycloak's official MCP guide currently labels RFC 8707 resource indicators expe
 The official Keycloak MCP guide explicitly documents that Keycloak rejects ChatGPT's Client ID Metadata Document because it does not support ChatGPT's metadata authentication-method format. MCP conformance for 2025-06-18 and later is experimental. Keycloak is a lab candidate only; do not select it as a universal provider until ChatGPT, Claude and other intended clients pass real authorization tests. Do not relax audience, issuer, subject, scope or redirect checks as a workaround. Evaluate supported pre-registration and alternative self-hosted issuers.
 
 A standalone loopback-only Keycloak laboratory is provided in deploy/auth-lab/. This is not production deployment or a working MCP login configuration. It must not be exposed through the public reverse proxy.
+
+## OAuth discovery preflight
+
+Use the operator-only CLI before configuring any trusted provider:
+
+    go run ./cmd/authcheck -issuer https://auth.example/realms/rc -introspection https://auth.example/realms/rc/protocol/openid-connect/token/introspect
+
+Alternatively set OAUTH_ISSUER and OAUTH_INTROSPECTION_URL. No client secrets or access tokens are required. The command checks RFC 8414 and OIDC discovery locations, exact issuer and configured introspection endpoint, HTTPS endpoint URLs, explicit S256 and authorization-code support, and advertised introspection authentication. It reports client onboarding and refresh metadata warnings. Only a 404 permits trying another discovery location; redirects and malformed metadata fail closed. Only run against an operator-trusted issuer, not untrusted user-supplied URLs. No endpoint from metadata is contacted automatically.
+
+A successful result does not certify the provider or implement login: actual resource binding, claims, client registration, redirect validation, PKCE enforcement, consent and refresh/revocation still require end-to-end tests. Keycloak's documented ChatGPT CIMD incompatibility remains a production blocker. Do not add a metadata normalization workaround that relaxes security.
+
+References: https://www.rfc-editor.org/rfc/rfc8414.html and https://www.keycloak.org/securing-apps/mcp-authz-server.
