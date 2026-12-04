@@ -155,29 +155,13 @@ func (p *Postgres) RevokeDevice(ctx context.Context, deviceID string) error {
 
 func (p *Postgres) UpsertDevice(ctx context.Context, info device.Info, now time.Time) (device.Device, error) {
 	var d device.Device
-	query := `
-		INSERT INTO devices (
-			id, name, os, architecture, agent_version,
-			credential_hash, connected, connected_at, last_seen_at
-		) VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7, $7)
-		ON CONFLICT (id) DO UPDATE SET
-			name = EXCLUDED.name,
-			os = EXCLUDED.os,
-			architecture = EXCLUDED.architecture,
-			agent_version = EXCLUDED.agent_version,
-			connected = TRUE,
-			connected_at = EXCLUDED.connected_at,
-			last_seen_at = EXCLUDED.last_seen_at,
-			updated_at = EXCLUDED.updated_at
-		RETURNING id, name, os, architecture, agent_version,
-		          connected, connected_at, last_seen_at, created_at
-	`
-	err := p.pool.QueryRow(ctx, query, info.ID, info.Name, info.OS, info.Architecture, info.AgentVersion, make([]byte, 32), now.UTC()).Scan(
+	err := p.pool.QueryRow(ctx, "UPDATE devices SET name = $2, os = $3, architecture = $4, agent_version = $5, connected = TRUE, connected_at = $6, last_seen_at = $6, updated_at = $6 WHERE id = $1 AND revoked_at IS NULL RETURNING id, name, os, architecture, agent_version, connected, connected_at, last_seen_at, created_at",
+		info.ID, info.Name, info.OS, info.Architecture, info.AgentVersion, now.UTC()).Scan(
 		&d.ID, &d.Name, &d.OS, &d.Architecture, &d.AgentVersion,
 		&d.Connected, &d.ConnectedAt, &d.LastSeenAt, &d.CreatedAt,
 	)
 	if err != nil {
-		return device.Device{}, fmt.Errorf("upsert connected device: %w", err)
+		return device.Device{}, fmt.Errorf("update connected device: %w", err)
 	}
 	return d, nil
 }
