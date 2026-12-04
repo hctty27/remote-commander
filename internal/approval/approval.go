@@ -45,6 +45,11 @@ func New(op Operation,now time.Time,ttl time.Duration)(*Request,error){
 	if op.Issuer==""||op.Subject==""||op.DeviceID==""||op.DeviceGeneration==""||op.Kind==""||len(op.Arguments)>64<<10||ttl<=0||ttl>10*time.Minute{return nil,ErrInvalid}
 	return &Request{digest:digest(op),state:Pending,expires:now.Add(ttl)},nil
 }
+// Fingerprint validates the exact reviewed operation.
+func Fingerprint(op Operation)([32]byte,error){
+ if op.Issuer==""||len(op.Issuer)>2048||op.Subject==""||len(op.Subject)>255||op.DeviceID==""||len(op.DeviceID)>64||op.DeviceGeneration==""||len(op.DeviceGeneration)>256||op.Kind==""||len(op.Kind)>128||len(op.Arguments)>64<<10{return [32]byte{},ErrInvalid}
+ return digest(op),nil
+}
 func digest(op Operation)[32]byte{
 	h:=sha256.New()
 	for _,value:=range [][]byte{[]byte("remote-commander/approval/v1"),[]byte(op.Issuer),[]byte(op.Subject),[]byte(op.DeviceID),[]byte(op.DeviceGeneration),[]byte(op.Kind),op.Arguments}{field(h,value)}
