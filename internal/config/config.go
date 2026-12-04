@@ -13,6 +13,10 @@ type Config struct {
 	HTTPAddr               string
 	PublicBaseURL          string
 	DatabaseURL            string
+	OAuthIssuer string
+	OAuthIntrospectionURL string
+	OAuthClientID string
+	OAuthClientSecret string
 	MCPAccessToken         string
 	AdminAPIToken          string
 	AgentHeartbeatInterval time.Duration
@@ -25,6 +29,10 @@ func Load() (Config, error) {
 		HTTPAddr:               env("HTTP_ADDR", ":8080"),
 		PublicBaseURL:          env("PUBLIC_BASE_URL", "http://localhost:8080"),
 		DatabaseURL:             strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		OAuthIssuer: strings.TrimSpace(os.Getenv("OAUTH_ISSUER")),
+		OAuthIntrospectionURL: strings.TrimSpace(os.Getenv("OAUTH_INTROSPECTION_URL")),
+		OAuthClientID: strings.TrimSpace(os.Getenv("OAUTH_INTROSPECTION_CLIENT_ID")),
+		OAuthClientSecret: os.Getenv("OAUTH_INTROSPECTION_CLIENT_SECRET"),
 		MCPAccessToken:          strings.TrimSpace(os.Getenv("MCP_ACCESS_TOKEN")),
 		AdminAPIToken:           strings.TrimSpace(os.Getenv("ADMIN_API_TOKEN")),
 		AgentHeartbeatInterval: 15 * time.Second,
@@ -63,11 +71,18 @@ func (c Config) Validate() error {
 	if err != nil || databaseURL.Host == "" || (databaseURL.Scheme != "postgres" && databaseURL.Scheme != "postgresql") {
 		return fmt.Errorf("DATABASE_URL must be a valid postgres:// or postgresql:// URL")
 	}
-	if len(c.MCPAccessToken) < 32 {
+	if c.OAuthIssuer == "" && len(c.MCPAccessToken) < 32 {
 		return fmt.Errorf("MCP_ACCESS_TOKEN must contain at least 32 characters")
 	}
 	if len(c.AdminAPIToken) < 32 {
 		return fmt.Errorf("ADMIN_API_TOKEN must contain at least 32 characters")
+	}
+	if c.MCPAccessToken != "" && c.MCPAccessToken == c.AdminAPIToken { return fmt.Errorf("MCP and admin credentials must be different") }
+	if c.OAuthIssuer != "" || c.OAuthIntrospectionURL != "" || c.OAuthClientID != "" || c.OAuthClientSecret != "" {
+		for _, raw := range []string{c.OAuthIssuer,c.OAuthIntrospectionURL} {
+			u, err := url.Parse(raw); if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" { return fmt.Errorf("OAuth issuer and introspection URL must be absolute HTTPS URLs without user info, query or fragment") }
+		}
+		if c.OAuthClientID == "" || c.OAuthClientSecret == "" { return fmt.Errorf("OAuth introspection credentials required") }
 	}
 	if c.AgentHeartbeatInterval < 5*time.Second || c.AgentHeartbeatInterval > time.Minute {
 		return fmt.Errorf("AGENT_HEARTBEAT_INTERVAL must be between 5s and 1m")
@@ -77,7 +92,7 @@ func (c Config) Validate() error {
 	}
 
 	publicURL, err := url.ParseRequestURI(c.PublicBaseURL)
-	if err != nil || publicURL.Host == "" || (publicURL.Scheme != "http" && publicURL.Scheme != "https") {
+	if err != nil || publicURL.Host == "" || publicURL.User != nil || publicURL.RawQuery != "" || publicURL.Fragment != "" || (publicURL.Path != "" && publicURL.Path != "/") || (publicURL.Scheme != "http" && publicURL.Scheme != "https") {
 		return fmt.Errorf("PUBLIC_BASE_URL must be an absolute http or https URL")
 	}
 	if c.Environment == "production" && publicURL.Scheme != "https" {
