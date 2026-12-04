@@ -1,0 +1,9 @@
+# Isolated OAuth provider lab
+
+This optional lab runs Keycloak 26.8.2 and its own PostgreSQL 18 instance, with no published database port and a loopback-only HTTP UI. It is separate from the Remote Commander application and existing production PostgreSQL. The pinned Keycloak version is a test baseline from the official Docker guide, not a production version recommendation.
+
+Generate independent strong secrets in a local .env (never commit them), then validate with docker compose config --quiet and start using docker compose -p rc-auth-lab up -d. Open http://127.0.0.1:18080 only locally. Stop with docker compose -p rc-auth-lab down; this preserves the isolated test volume. Do not use start-dev in production and do not proxy this lab to the internet.
+
+Create a dedicated realm, disable self-registration, configure a test user and a public authorization-code client with S256 PKCE and exact callback URI. Configure the MCP resource client, the devices:read scope and token introspection following the official MCP guide at https://www.keycloak.org/securing-apps/mcp-authz-server. Only enable CIMD after configuring trusted domain and resource allowlists. Never allow unrestricted registration. The resource server's production HTTPS requirement must remain unchanged; use a separately configured test TLS endpoint before end-to-end integration.
+
+Acceptance checks before provider selection: discovery metadata, S256 authorization code exchange, exact resource/audience, stable subject, token introspection, consent, refresh revocation, rejected cross-resource tokens, rejected unregistered redirect URIs, and real ChatGPT/Claude client login. ChatGPT CIMD is documented as incompatible; this lab does not fix that limitation. No production credentials, DNS changes, or actual client login are included.

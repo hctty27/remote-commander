@@ -9,3 +9,9 @@ Remote Commander keeps the existing resource server contract: exact audience htt
 Admin API still uses a separate administrator token. Migrating the admin UI to user sessions with RBAC, CSRF protection, MFA and named audit actors is pending.
 
 Keycloak's official MCP guide currently labels RFC 8707 resource indicators experimental. Treat this as a compatibility gate, not a confirmed production capability. Validate against a pinned version and real clients before enabling public access.
+
+## ChatGPT compatibility gate (2026-12-04)
+
+The official Keycloak MCP guide explicitly documents that Keycloak rejects ChatGPT's Client ID Metadata Document because it does not support ChatGPT's metadata authentication-method format. MCP conformance for 2025-06-18 and later is experimental. Keycloak is a lab candidate only; do not select it as a universal provider until ChatGPT, Claude and other intended clients pass real authorization tests. Do not relax audience, issuer, subject, scope or redirect checks as a workaround. Evaluate supported pre-registration and alternative self-hosted issuers.
+
+A standalone loopback-only Keycloak laboratory is provided in deploy/auth-lab/. This is not production deployment or a working MCP login configuration. It must not be exposed through the public reverse proxy.
