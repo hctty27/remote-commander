@@ -13,6 +13,7 @@ import (
 
 	"github.com/hctty27/remote-commander/internal/config"
 	"github.com/hctty27/remote-commander/internal/server"
+	"github.com/hctty27/remote-commander/internal/store"
 )
 
 func main() {
@@ -21,17 +22,36 @@ func main() {
 		log.Fatalf("configuration error: %v", err)
 	}
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	startupCtx, cancelStartup := context.WithTimeout(ctx, 30*time.Second)
+	persistence, err := store.Open(startupCtx, cfg.DatabaseURL)
+	if err != nil {
+		cancelStartup()
+		log.Fatalf("database connection failed: %v", err)
+	}
+	if err := persistence.Migrate(startupCtx); err != nil {
+		cancelStartup()
+		persistence.Close()
+		log.Fatalf("database migration failed: %v", err)
+	}
+	if err := persistence.MarkAllDisconnected(startupCtx); err != nil {
+		cancelStartup()
+		persistence.Close()
+		log.Fatalf("unable to reset stale device connection states: %v", err)
+	}
+	cancelStartup()
+	defer persistence.Close()
+
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	app := server.New(cfg)
+	app := server.New(cfg, persistence)
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           app.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	serverErrors := make(chan error, 1)
 	go func() {
