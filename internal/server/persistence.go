@@ -17,5 +17,6 @@ type IdentityStore interface {
 type Persistence interface {
 	device.Repository
 	IdentityStore
+	Ping(ctx context.Context) error
 	MarkAllDisconnected(ctx context.Context) error
 }
