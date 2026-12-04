@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"regexp"
@@ -53,6 +54,7 @@ func (s *Server) handleAgentConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close(websocket.StatusNormalClosure, "connection closed")
+	conn.SetReadLimit(64 << 10)
 
 	sessionID, registered, err := s.devices.Connect(info)
 	if err != nil {
@@ -66,8 +68,11 @@ func (s *Server) handleAgentConnection(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	for {
+		readCtx, cancel := context.WithTimeout(r.Context(), 3*s.cfg.AgentHeartbeatInterval+5*time.Second)
 		var message protocol.AgentMessage
-		if err := wsjson.Read(r.Context(), conn, &message); err != nil {
+		err := wsjson.Read(readCtx, conn, &message)
+		cancel()
+		if err != nil {
 			return
 		}
 		if message.Type != protocol.MessageHeartbeat {
