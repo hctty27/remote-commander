@@ -57,7 +57,12 @@ func TestPostgresPairingPersistenceAndRevocation(t *testing.T) {
 		t.Fatalf("expected one-time token to reject second redemption, got %v", err)
 	}
 
-	registered, ok, err := persistence.AuthenticateDevice(ctx, credentialHash[:])
+	if fresh, ok, err := persistence.GetDevice(ctx, deviceID); err != nil || !ok || fresh.Connected || !fresh.LastSeenAt.IsZero() {
+        t.Fatalf("new paired device must be readable before first connection: %+v %v %v", fresh, ok, err)
+    }
+    if _, err := persistence.ListDevices(ctx); err != nil { t.Fatal(err) }
+
+    registered, ok, err := persistence.AuthenticateDevice(ctx, credentialHash[:])
 	if err != nil || !ok {
 		t.Fatalf("authenticate paired device: ok=%v err=%v", ok, err)
 	}
@@ -79,7 +84,10 @@ func TestPostgresPairingPersistenceAndRevocation(t *testing.T) {
 		t.Fatalf("expected device to be persisted as offline: ok=%v device=%+v err=%v", ok, offline, err)
 	}
 
-	if err := persistence.RevokeDevice(ctx, deviceID); err != nil {
+	oldSession, _, err := registry.Connect(ctx, registered)
+    if err != nil { t.Fatal(err) }
+
+    if err := persistence.RevokeDevice(ctx, deviceID); err != nil {
 		t.Fatalf("revoke device: %v", err)
 	}
 	if _, ok, err := persistence.AuthenticateDevice(ctx, credentialHash[:]); err != nil || ok {
@@ -95,7 +103,9 @@ func TestPostgresPairingPersistenceAndRevocation(t *testing.T) {
 	if _, ok, err := persistence.AuthenticateDevice(ctx, credentialHash[:]); err != nil || ok {
 		t.Fatalf("old credential must stay invalid after re-pair: ok=%v err=%v", ok, err)
 	}
-	if paired, ok, err := persistence.AuthenticateDevice(ctx, newCredentialHash[:]); err != nil || !ok || paired.ID != deviceID {
+	if registry.Heartbeat(ctx, deviceID, oldSession) { t.Fatal("old live session accepted after re-pair") }
+    if _, _, err := registry.Connect(ctx, registered); err == nil { t.Fatal("old authenticated identity reconnected") }
+    if paired, ok, err := persistence.AuthenticateDevice(ctx, newCredentialHash[:]); err != nil || !ok || paired.ID != deviceID {
 		t.Fatalf("new credential should authenticate after re-pair: paired=%+v ok=%v err=%v", paired, ok, err)
 	}
 }
