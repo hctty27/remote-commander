@@ -1,0 +1,67 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+
+	"github.com/hctty27/remote-commander/internal/device"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type listDevicesParams struct{}
+
+type getDeviceStatusParams struct {
+	DeviceID string `json:"device_id" jsonschema:"Stable device identifier, for example work-win"`
+}
+
+func (s *Server) newMCPHandler() http.Handler {
+	mcpServer := mcp.NewServer(&mcp.Implementation{
+		Name:    "remote-commander",
+		Version: "0.1.0-dev",
+	}, nil)
+
+	mcp.AddTool(mcpServer, &mcp.Tool{
+		Name:        "list_devices",
+		Description: "List registered devices and their current connection status. This tool is read-only.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, params *listDevicesParams) (*mcp.CallToolResult, any, error) {
+		return jsonToolResult(s.devices.List())
+	})
+
+	mcp.AddTool(mcpServer, &mcp.Tool{
+		Name:        "get_device_status",
+		Description: "Get the current connection status and metadata for one device. This tool is read-only.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, params *getDeviceStatusParams) (*mcp.CallToolResult, any, error) {
+		if params == nil || params.DeviceID == "" {
+			return nil, nil, fmt.Errorf("device_id is required")
+		}
+		d, ok := s.devices.Get(params.DeviceID)
+		if !ok {
+			return nil, nil, fmt.Errorf("device %q is not registered", params.DeviceID)
+		}
+		return jsonToolResult(d)
+	})
+
+	return mcp.NewStreamableHTTPHandler(
+		func(*http.Request) *mcp.Server { return mcpServer },
+		&mcp.StreamableHTTPOptions{
+			Stateless:            true,
+			JSONResponse:         true,
+			MaxRequestBodyBytes:  1 << 20,
+			PropagateRequestCancellation: true,
+		},
+	)
+}
+
+func jsonToolResult(value any) (*mcp.CallToolResult, any, error) {
+	payload, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return nil, nil, fmt.Errorf("encode tool result: %w", err)
+	}
+	return &mcp.CallToolResult{
+		Content: []mcp.Content{&mcp.TextContent{Text: string(payload)}},
+	}, nil, nil
+}
+
+var _ = device.Device{}
