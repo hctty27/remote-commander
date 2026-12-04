@@ -1,0 +1,11 @@
+# Disposable test overlay only. Never attach to a production network.
+services:
+  keycloak:
+    command: ["start-dev", "--features=resource-indicators", "--import-realm"]
+    environment:
+      KC_HOSTNAME: http://127.0.0.1:18080
+    volumes:
+      - type: bind
+        source: ${LAB_REALM_FILE:?Generate a temporary realm with the smoke script}
+        target: /opt/keycloak/data/import/rc-lab-realm.json
+        read_only: true
