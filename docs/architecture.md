@@ -19,6 +19,8 @@
 7. The control plane hashes the presented credential and looks up an active, non-revoked device before accepting the WebSocket.
 8. Revocation marks the credential invalid; the next heartbeat causes the active connection to close.
 
+The built-in `/admin` page requests pairing tokens and displays generated QR images. The QR opens `/pair#token=...`; browser code reads the fragment and removes it from the address bar before displaying the token. No pairing token is sent in the page request.
+
 Pairing tokens and device credentials never appear in URL query strings. Pairing tokens are short-lived and single-use. Only hashes are stored in PostgreSQL.
 
 ## Network flows
