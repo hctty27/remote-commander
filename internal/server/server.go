@@ -46,6 +46,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/", s.handleRoot)
 	mux.HandleFunc("/healthz", s.handleHealth)
 	mux.HandleFunc("/readyz", s.handleReady)
+	mux.HandleFunc("/admin", s.handleAdminPage)
+	mux.HandleFunc("/pair", s.handlePairPage)
 	mux.Handle("/mcp", s.requireBearer(s.cfg.MCPAccessToken, s.newMCPHandler()))
 	mux.Handle("/api/pairings", s.requireBearer(s.cfg.AdminAPIToken, http.HandlerFunc(s.handleCreatePairing)))
 	mux.Handle("/api/devices/", s.requireBearer(s.cfg.AdminAPIToken, http.HandlerFunc(s.handleDeviceAdmin)))
