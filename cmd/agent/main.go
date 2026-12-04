@@ -49,12 +49,13 @@ func main() {
 				}
 				log.Fatalf("load saved credentials: %v", err)
 			}
-			if serverURL == "" {
-				serverURL = saved.ServerURL
-			}
-			if deviceID == "" {
-				deviceID = saved.DeviceID
-			}
+			if serverURL != "" && serverURL != saved.ServerURL {
+                log.Fatal("SERVER_URL differs from saved credentials; explicitly pair the new server")
+            }
+            if deviceID != "" && deviceID != saved.DeviceID {
+                log.Fatal("DEVICE_ID differs from saved credentials; explicitly pair the new device")
+            }
+            serverURL, deviceID = saved.ServerURL, saved.DeviceID
 			token = saved.Token
 		}
 	}
