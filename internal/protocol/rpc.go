@@ -1,10 +1,12 @@
 package protocol
 
-import ("encoding/hex"; "math"; "strings"; "unicode")
+import ("encoding/hex"; "encoding/json"; "math"; "strings"; "unicode"; "unicode/utf8")
 
 const MethodRuntimeInfo="runtime.info"
 const MethodSharedCatalog="shared.catalog"
 const MaxCatalogEntries=100
+// Leave room for RPC envelope overhead within the 64 KiB WebSocket frame limit.
+const MaxCatalogJSONBytes=48<<10
 
 type RPCRequest struct {
  ID string `json:"id"`
@@ -62,18 +64,21 @@ func (m *SystemMetrics) valid()bool {
 type CatalogEntry struct{
  Name string `json:"name"`
  Directory bool `json:"directory"`
+ SizeBytes *int64 `json:"size_bytes,omitempty"`
+ ModifiedUnix *int64 `json:"modified_unix,omitempty"`
 }
 type SharedCatalog struct{
  Entries []CatalogEntry `json:"entries"`
  Truncated bool `json:"truncated"`
 }
 func ValidCatalogName(name string)bool{
- return name!=""&&name!="."&&name!=".."&&len(name)<=255&&!strings.HasPrefix(name,".")&&!strings.ContainsAny(name,"/\\:")&&strings.IndexFunc(name,unicode.IsControl)<0
+ return name!=""&&name!="."&&name!=".."&&len(name)<=255&&utf8.ValidString(name)&&!strings.HasPrefix(name,".")&&!strings.ContainsAny(name,"/\\:")&&strings.IndexFunc(name,unicode.IsControl)<0
 }
 func(c *SharedCatalog)valid()bool{
  if len(c.Entries)>MaxCatalogEntries{return false}
- for _,e:=range c.Entries{if !ValidCatalogName(e.Name){return false}}
- return true
+ for _,e:=range c.Entries{if !ValidCatalogName(e.Name)|| (e.SizeBytes!=nil&&(e.Directory||*e.SizeBytes<0)){return false}}
+ data,err:=json.Marshal(c)
+ return err==nil&&len(data)<=MaxCatalogJSONBytes
 }
 func(r RPCResponse)Matches(method string)bool{
  if !r.Valid(){return false}

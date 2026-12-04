@@ -15,6 +15,11 @@ type getDeviceStatusParams struct {
 	DeviceID string `json:"device_id" jsonschema:"Stable device identifier, for example work-win"`
 }
 
+type searchSharedDirectoryParams struct {
+ DeviceID string `json:"device_id" jsonschema:"Stable device identifier"`
+ Query string `json:"query" jsonschema:"Case-insensitive filename fragment, not a path"`
+}
+
 func (s *Server) newMCPHandler() http.Handler {
 	mcpServer := mcp.NewServer(&mcp.Implementation{
 		Name:    "remote-commander",
@@ -64,10 +69,19 @@ func (s *Server) newMCPHandler() http.Handler {
 	})
 	mcp.AddTool(mcpServer,&mcp.Tool{
 		Name:"list_shared_directory",
-		Description:"List a bounded set of names in the single locally configured shared directory. Requires OAuth files:catalog scope and device grant. No paths, file contents, recursion or writes.",
+		Description:"List a bounded set of names in the single locally configured shared directory. Requires OAuth files:catalog scope and device grant. Includes optional size and modification time metadata. No paths, file contents, recursion or writes.",
 	},func(ctx context.Context,req *mcp.CallToolRequest,params *getDeviceStatusParams)(*mcp.CallToolResult,any,error){
 		if params==nil{return nil,nil,fmt.Errorf("device_id is required")}
 		catalog,err:=s.sharedCatalog(ctx,params.DeviceID)
+		if err!=nil{return nil,nil,err}
+		return jsonToolResult(catalog)
+	})
+	mcp.AddTool(mcpServer,&mcp.Tool{
+		Name:"search_shared_directory",
+		Description:"Find immediate shared-directory names by a case-insensitive literal substring. Requires OAuth files:catalog scope and device grant. Searches only the bounded catalog; truncated results are not exhaustive. No recursion, file contents, paths or writes.",
+	},func(ctx context.Context,req *mcp.CallToolRequest,params *searchSharedDirectoryParams)(*mcp.CallToolResult,any,error){
+		if params==nil{return nil,nil,fmt.Errorf("device_id and query are required")}
+		catalog,err:=s.searchSharedDirectory(ctx,params.DeviceID,params.Query)
 		if err!=nil{return nil,nil,err}
 		return jsonToolResult(catalog)
 	})

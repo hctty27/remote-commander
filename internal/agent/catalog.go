@@ -1,6 +1,7 @@
 package agent
 
 import (
+ "encoding/json"
  "io"
  "os"
  "path/filepath"
@@ -31,9 +32,18 @@ func sharedCatalog(directory string)(*protocol.SharedCatalog,error){
  if err!=nil&&err!=io.EOF{return nil,err}
  result:=&protocol.SharedCatalog{Entries:make([]protocol.CatalogEntry,0),Truncated:len(entries)>protocol.MaxCatalogEntries}
  if len(entries)>protocol.MaxCatalogEntries{entries=entries[:protocol.MaxCatalogEntries]}
+ budget:=protocol.MaxCatalogJSONBytes-128
  for _,e:=range entries{
   if !protocol.ValidCatalogName(e.Name())||(!e.IsDir()&&!e.Type().IsRegular()){continue}
-  result.Entries=append(result.Entries,protocol.CatalogEntry{Name:e.Name(),Directory:e.IsDir()})
+  info,err:=e.Info()
+  if err!=nil||(!info.IsDir()&&!info.Mode().IsRegular()){continue}
+  modified:=info.ModTime().Unix()
+  entry:=protocol.CatalogEntry{Name:e.Name(),Directory:info.IsDir(),ModifiedUnix:&modified}
+  if info.Mode().IsRegular(){size:=info.Size();if size<0{continue};entry.SizeBytes=&size}
+  encoded,err:=json.Marshal(entry);if err!=nil{continue}
+  if len(encoded)+1>budget{result.Truncated=true;break}
+  budget-=len(encoded)+1
+  result.Entries=append(result.Entries,entry)
  }
  return result,nil
 }
