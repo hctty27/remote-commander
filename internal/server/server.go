@@ -17,9 +17,10 @@ import (
 )
 
 type Server struct {
-	cfg        config.Config
-	devices    *device.Registry
-	identities IdentityStore
+	cfg         config.Config
+	devices     *device.Registry
+	identities  IdentityStore
+	persistence Persistence
 }
 
 func New(cfg config.Config, persistence ...Persistence) *Server {
@@ -29,11 +30,15 @@ func New(cfg config.Config, persistence ...Persistence) *Server {
 		repository = persistence[0]
 		identities = persistence[0]
 	}
-	return &Server{
+	s := &Server{
 		cfg:        cfg,
 		devices:    device.NewRegistryWithRepository(repository),
 		identities: identities,
 	}
+	if len(persistence) > 0 {
+		s.persistence = persistence[0]
+	}
+	return s
 }
 
 func (s *Server) Handler() http.Handler {
@@ -80,8 +85,12 @@ func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if s.identities == nil {
+	if s.persistence == nil {
 		http.Error(w, "persistence is not configured", http.StatusServiceUnavailable)
+		return
+	}
+	if err := s.persistence.Ping(r.Context()); err != nil {
+		http.Error(w, "database is unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ready"})
