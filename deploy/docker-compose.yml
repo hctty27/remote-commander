@@ -1,6 +1,6 @@
 services:
   remote-commander:
-    image: ghcr.io/hctty27/remote-commander:latest
+    image: ${REMOTE_COMMANDER_IMAGE:-ghcr.io/hctty27/remote-commander:development}
     build:
       context: ..
       dockerfile: Dockerfile

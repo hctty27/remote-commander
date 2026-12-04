@@ -48,7 +48,11 @@ func (p *Postgres) Ping(ctx context.Context) error {
 }
 
 func (p *Postgres) Migrate(ctx context.Context) error {
-	if _, err := p.pool.Exec(ctx, "CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())"); err != nil {
+	tx,err:=p.pool.Begin(ctx)
+	if err!=nil{return fmt.Errorf("begin migration: %w",err)}
+	defer tx.Rollback(ctx)
+	if _,err:=tx.Exec(ctx,"SELECT pg_advisory_xact_lock(70462385148921124)");err!=nil{return fmt.Errorf("lock migrations: %w",err)}
+	if _, err := tx.Exec(ctx, "CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())"); err != nil {
 		return fmt.Errorf("create schema_migrations: %w", err)
 	}
 	entries, err := fs.ReadDir(migrationFiles, "migrations")
@@ -64,7 +68,7 @@ func (p *Postgres) Migrate(ctx context.Context) error {
 	sort.Strings(names)
 	for _, name := range names {
 		var applied bool
-		if err := p.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)", name).Scan(&applied); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)", name).Scan(&applied); err != nil {
 			return fmt.Errorf("check migration %s: %w", name, err)
 		}
 		if applied {
@@ -73,10 +77,6 @@ func (p *Postgres) Migrate(ctx context.Context) error {
 		script, err := migrationFiles.ReadFile(filepath.ToSlash(filepath.Join("migrations", name)))
 		if err != nil {
 			return fmt.Errorf("read migration %s: %w", name, err)
-		}
-		tx, err := p.pool.Begin(ctx)
-		if err != nil {
-			return fmt.Errorf("begin migration %s: %w", name, err)
 		}
 		for _, statement := range strings.Split(string(script), ";") {
 			statement = strings.TrimSpace(statement)
@@ -91,14 +91,10 @@ func (p *Postgres) Migrate(ctx context.Context) error {
 			_, err = tx.Exec(ctx, "INSERT INTO schema_migrations(version) VALUES ($1)", name)
 		}
 		if err != nil {
-			_ = tx.Rollback(ctx)
 			return fmt.Errorf("apply migration %s: %w", name, err)
 		}
-		if err := tx.Commit(ctx); err != nil {
-			return fmt.Errorf("commit migration %s: %w", name, err)
-		}
 	}
-	return nil
+	return tx.Commit(ctx)
 }
 
 func (p *Postgres) MarkAllDisconnected(ctx context.Context) error {
