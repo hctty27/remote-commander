@@ -3,84 +3,52 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
-
 	"github.com/hctty27/remote-commander/internal/agent"
 )
 
 func main() {
-	serverURL := os.Getenv("SERVER_URL")
-	deviceID := os.Getenv("DEVICE_ID")
-	deviceName := os.Getenv("DEVICE_NAME")
-	if deviceName == "" {
-		deviceName = hostname()
-	}
-
-	var token string
-	if pairingToken := os.Getenv("PAIRING_TOKEN"); pairingToken != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-		var err error
-		token, err = agent.Pair(ctx, agent.PairConfig{
-			ServerURL: serverURL, DeviceID: deviceID,
-			DeviceName: deviceName, PairingToken: pairingToken,
-		})
-		cancel()
-		if err != nil {
-			log.Fatalf("device pairing failed: %v", err)
-		}
-		path, err := agent.SaveCredentials(agent.SavedCredentials{
-			ServerURL: serverURL, DeviceID: deviceID, Token: token,
-		})
-		if err != nil {
-			log.Fatalf("device paired but credential could not be saved: %v", err)
-		}
-		log.Printf("device %q paired; credentials saved to %s", deviceID, path)
-	} else {
-		token = os.Getenv("AGENT_TOKEN")
-		if token == "" {
-			saved, err := agent.LoadCredentials()
-			if err != nil {
-				if errors.Is(err, os.ErrNotExist) {
-					log.Fatal("no saved credentials; set PAIRING_TOKEN to pair this device")
-				}
-				log.Fatalf("load saved credentials: %v", err)
-			}
-			if serverURL != "" && serverURL != saved.ServerURL {
-                log.Fatal("SERVER_URL differs from saved credentials; explicitly pair the new server")
-            }
-            if deviceID != "" && deviceID != saved.DeviceID {
-                log.Fatal("DEVICE_ID differs from saved credentials; explicitly pair the new device")
-            }
-            serverURL, deviceID = saved.ServerURL, saved.DeviceID
-			token = saved.Token
-		}
-	}
-
-	interval := 15 * time.Second
-	if raw := os.Getenv("AGENT_HEARTBEAT_INTERVAL"); raw != "" {
-		parsed, err := time.ParseDuration(raw)
-		if err != nil {
-			log.Fatalf("invalid AGENT_HEARTBEAT_INTERVAL: %v", err)
-		}
-		interval = parsed
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	if err := agent.Run(ctx, agent.Config{
-		ServerURL: serverURL, DeviceID: deviceID, Token: token, HeartbeatInterval: interval,
-	}, log.Printf); err != nil {
-		log.Fatal(err)
-	}
+	configPath:=flag.String("config","","absolute path to agent credentials")
+	pairOnly:=flag.Bool("pair-only",false,"pair and save credentials, then exit")
+	flag.Parse()
+	if *configPath!="" { if err:=os.Setenv("AGENT_CONFIG_PATH",*configPath);err!=nil{log.Fatal(err)} }
+	handled,err:=runPlatformService(*pairOnly)
+	if err!=nil{log.Fatal(err)}
+	if handled{return}
+	ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop()
+	if err:=runAgent(ctx,*pairOnly,false);err!=nil{log.Fatal(err)}
 }
 
-func hostname() string {
-	value, err := os.Hostname()
-	if err != nil {
-		return "unknown-device"
+func runAgent(ctx context.Context,pairOnly,service bool)error{
+	serverURL,deviceID,deviceName:=os.Getenv("SERVER_URL"),os.Getenv("DEVICE_ID"),os.Getenv("DEVICE_NAME")
+	if deviceName==""{deviceName,_=os.Hostname();if deviceName==""{deviceName="unknown-device"}}
+	pairToken:=os.Getenv("PAIRING_TOKEN")
+	token:=os.Getenv("AGENT_TOKEN")
+	if service && (pairToken!="" || token!="" || pairOnly){return fmt.Errorf("service mode requires pre-paired saved credentials")}
+	if pairOnly && pairToken==""{return fmt.Errorf("--pair-only requires PAIRING_TOKEN")}
+	if pairToken!=""{
+		pairCtx,cancel:=context.WithTimeout(ctx,25*time.Second)
+		var err error
+		token,err=agent.Pair(pairCtx,agent.PairConfig{ServerURL:serverURL,DeviceID:deviceID,DeviceName:deviceName,PairingToken:pairToken});cancel()
+		if err!=nil{return fmt.Errorf("device pairing failed: %w",err)}
+		path,err:=agent.SaveCredentials(agent.SavedCredentials{ServerURL:serverURL,DeviceID:deviceID,Token:token})
+		if err!=nil{return fmt.Errorf("device paired but saving credentials failed: %w",err)}
+		log.Printf("device %q paired; credentials saved to %s",deviceID,path)
+		if pairOnly{return nil}
+	}else if token==""{
+		saved,err:=agent.LoadCredentials()
+		if err!=nil{if errors.Is(err,os.ErrNotExist){return fmt.Errorf("no saved credentials; pair the device first")};return err}
+		if serverURL!="" && serverURL!=saved.ServerURL{return fmt.Errorf("SERVER_URL differs from saved credentials")}
+		if deviceID!="" && deviceID!=saved.DeviceID{return fmt.Errorf("DEVICE_ID differs from saved credentials")}
+		serverURL,deviceID,token=saved.ServerURL,saved.DeviceID,saved.Token
 	}
-	return value
+	interval:=15*time.Second
+	if raw:=os.Getenv("AGENT_HEARTBEAT_INTERVAL");raw!=""{var err error;interval,err=time.ParseDuration(raw);if err!=nil{return fmt.Errorf("invalid heartbeat interval: %w",err)}}
+	return agent.Run(ctx,agent.Config{ServerURL:serverURL,DeviceID:deviceID,Token:token,HeartbeatInterval:interval},log.Printf)
 }

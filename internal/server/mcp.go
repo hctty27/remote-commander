@@ -23,9 +23,9 @@ func (s *Server) newMCPHandler() http.Handler {
 
 	mcp.AddTool(mcpServer, &mcp.Tool{
 		Name:        "list_devices",
-		Description: "List all paired devices and their current connection status. This tool is read-only.",
+		Description: "List paired devices authorized for the current account and their connection status. This tool is read-only.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, params *listDevicesParams) (*mcp.CallToolResult, any, error) {
-		devices, err := s.devices.List(ctx)
+		devices, err := s.visibleDevices(ctx)
 		if err != nil {
 			return nil, nil, fmt.Errorf("list devices: %w", err)
 		}
@@ -34,12 +34,12 @@ func (s *Server) newMCPHandler() http.Handler {
 
 	mcp.AddTool(mcpServer, &mcp.Tool{
 		Name:        "get_device_status",
-		Description: "Get the current connection status and metadata for one paired device. This tool is read-only.",
+		Description: "Get the status and metadata of one device authorized for the current account. This tool is read-only.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, params *getDeviceStatusParams) (*mcp.CallToolResult, any, error) {
 		if params == nil || params.DeviceID == "" {
 			return nil, nil, fmt.Errorf("device_id is required")
 		}
-		d, ok, err := s.devices.Get(ctx, params.DeviceID)
+		d, ok, err := s.visibleDevice(ctx, params.DeviceID)
 		if err != nil {
 			return nil, nil, fmt.Errorf("get device: %w", err)
 		}

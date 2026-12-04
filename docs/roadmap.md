@@ -38,10 +38,10 @@
 ## Phase 4 — Policy and administration
 
 - [ ] Device and user management UI
-- [ ] Per-device permissions and capability grants
+- [ ] Per-device permissions and capability grants (OAuth account-scoped read grants implemented; write grants pending)
 - [ ] Approval workflow for write and execution operations
 - [ ] Append-only audit log and export
-- [ ] Agent service installation for Windows and Linux
+- [ ] Agent service installation for Windows and Linux (native SCM and systemd template added; live lifecycle verification pending)
 - [ ] Agent update and rollback strategy
 
 ## Phase 5 — Release and deployment

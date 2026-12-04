@@ -14,6 +14,10 @@ type SavedCredentials struct {
 }
 
 func CredentialsPath() (string, error) {
+	if path := os.Getenv("AGENT_CONFIG_PATH"); path != "" {
+		if !filepath.IsAbs(path) { return "", fmt.Errorf("AGENT_CONFIG_PATH must be absolute") }
+		return filepath.Clean(path), nil
+	}
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return "", fmt.Errorf("resolve user config directory: %w", err)

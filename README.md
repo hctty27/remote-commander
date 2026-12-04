@@ -167,3 +167,5 @@ The `/admin` page now supports refreshing device inventory and explicit credenti
 ## Agent build and release
 
 CI runs Linux race/PostgreSQL checks and native Windows Agent tests before building Linux/Windows amd64 and arm64 binaries. Download the remote-commander-agents artifact from a successful workflow and verify SHA256SUMS. These are unsigned development artifacts, not Windows installers or services. The tag workflow publishes an official GitHub release only when a v-prefixed tag points to a commit reachable from main and all CI checks pass. No deployment is triggered. APP_ENV=production requires configured OAuth; static MCP tokens are development-only. A real authorization server and account/device grants remain prerequisites for public use.
+
+Account-scoped OAuth read access now defaults to deny and requires explicit per-device grants via /api/access-grants. See docs/oauth.md. For background Agent setup and the native Windows SCM/systemd unit, see docs/agent-service.md. No service is automatically installed.

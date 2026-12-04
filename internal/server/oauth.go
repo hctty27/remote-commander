@@ -17,6 +17,7 @@ type introspectionResponse struct {
 	Active bool `json:"active"`
 	Audience json.RawMessage `json:"aud"`
 	Issuer string `json:"iss"`
+	Subject string `json:"sub"`
 	Scope string `json:"scope"`
 	Expires int64 `json:"exp"`
 	NotBefore int64 `json:"nbf"`
@@ -46,7 +47,13 @@ func (s *Server) mcpAuthorization(next http.Handler) http.Handler {
 		valid, scoped := result.authorized(s.resourceURL(),s.cfg.OAuthIssuer,time.Now())
 		if !valid { w.Header().Set("WWW-Authenticate",challenge+", error=\"invalid_token\"");http.Error(w,"unauthorized",401);return }
 		if !scoped { w.Header().Set("WWW-Authenticate",challenge+", error=\"insufficient_scope\"");http.Error(w,"insufficient scope",403);return }
-		next.ServeHTTP(w,r)
+		if !validSubject(result.Subject) {
+			w.Header().Set("WWW-Authenticate", challenge+", error=\"invalid_token\"")
+			http.Error(w, "token has no valid account identity", 401)
+			return
+		}
+		principal := accountIdentity{Issuer:s.cfg.OAuthIssuer, Subject:result.Subject}
+		next.ServeHTTP(w,r.WithContext(context.WithValue(r.Context(), accountContextKey{}, principal)))
 	})
 }
 

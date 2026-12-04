@@ -1,0 +1,27 @@
+package store
+
+import (
+	"context"
+	"github.com/hctty27/remote-commander/internal/device"
+)
+
+// The grant is bound to the device credential generation. Re-pairing a revoked
+// device never implicitly restores the previous generation's permissions.
+func (p *Postgres) GrantDeviceRead(ctx context.Context, issuer,subject,id string) error {
+	tag,err:=p.pool.Exec(ctx,"INSERT INTO account_device_grants(issuer,subject,device_id,credential_hash) SELECT $1,$2,id,credential_hash FROM devices WHERE id=$3 AND revoked_at IS NULL ON CONFLICT(issuer,subject,device_id) DO UPDATE SET credential_hash=EXCLUDED.credential_hash, created_at=NOW()",issuer,subject,id)
+	if err!=nil{return err}
+	if tag.RowsAffected()!=1{return ErrDeviceNotFound}
+	return nil
+}
+func (p *Postgres) RevokeDeviceRead(ctx context.Context, issuer,subject,id string) error {
+	_,err:=p.pool.Exec(ctx,"DELETE FROM account_device_grants WHERE issuer=$1 AND subject=$2 AND device_id=$3",issuer,subject,id)
+	return err
+}
+func (p *Postgres) ListGrantedDevices(ctx context.Context,issuer,subject string)([]device.Device,error){
+	rows,err:=p.pool.Query(ctx,"SELECT d.id,d.name,d.os,d.architecture,d.agent_version,d.connected,COALESCE(d.connected_at,'0001-01-01T00:00:00Z'::timestamptz),COALESCE(d.last_seen_at,'0001-01-01T00:00:00Z'::timestamptz),d.created_at,FALSE FROM devices d JOIN account_device_grants g ON g.device_id=d.id AND g.credential_hash=d.credential_hash WHERE g.issuer=$1 AND g.subject=$2 AND d.revoked_at IS NULL ORDER BY d.id",issuer,subject)
+	if err!=nil{return nil,err}
+	defer rows.Close()
+	out:=make([]device.Device,0)
+	for rows.Next(){var d device.Device;if err:=rows.Scan(&d.ID,&d.Name,&d.OS,&d.Architecture,&d.AgentVersion,&d.Connected,&d.ConnectedAt,&d.LastSeenAt,&d.CreatedAt,&d.Revoked);err!=nil{return nil,err};out=append(out,d)}
+	return out,rows.Err()
+}

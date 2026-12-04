@@ -15,3 +15,7 @@ Before production:
 - Do not add remote command or arbitrary file tools until local execution policy, approval and isolation are implemented.
 
 Production configuration rejects static MCP authentication. Until a trusted authorization server is configured and real clients are tested, keep deployments private and use development mode only for local tests. Browser MCP requests with an Origin header must match PUBLIC_BASE_URL exactly; native clients without Origin are supported.
+
+## Account-scoped device read grants
+
+OAuth introspection must return a nonempty stable subject (sub). Authorization uses the configured issuer and exact subject; no email/name matching. Accounts without grants see no devices. Grant or revoke via the administrator-only PUT or DELETE /api/access-grants using JSON with subject and device_id; return 204 on success. Grant is read-only and bound to the current device credential generation. Revoked/re-paired devices require fresh grants. Admin token is distinct from MCP tokens. Static local development MCP authentication remains unrestricted for testing. Native OAuth login and account UI are not yet implemented.

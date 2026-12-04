@@ -1,0 +1,25 @@
+[Unit]
+Description=Remote Commander Agent
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=remote-commander
+Group=remote-commander
+ExecStart=/usr/local/bin/remote-commander-agent --config /var/lib/remote-commander/agent.json
+StateDirectory=remote-commander
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+CapabilityBoundingSet=
+RestrictSUIDSGID=yes
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=20s
+
+[Install]
+WantedBy=multi-user.target
