@@ -13,7 +13,7 @@ import (
 	"github.com/hctty27/remote-commander/internal/protocol"
 )
 
-var deviceIDPattern = regexp.MustCompile(\`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$\`)
+var deviceIDPattern = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
 
 func (s *Server) handleAgentConnection(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
@@ -22,7 +22,7 @@ func (s *Server) handleAgentConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validBearer(r, s.cfg.AgentBootstrapToken) {
-		w.Header().Set("WWW-Authenticate", \`Bearer realm="Remote Commander Agent"\`)
+		w.Header().Set("WWW-Authenticate", "Bearer realm=\"Remote Commander Agent\"")
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
