@@ -50,5 +50,5 @@ func runAgent(ctx context.Context,pairOnly,service bool)error{
 	}
 	interval:=15*time.Second
 	if raw:=os.Getenv("AGENT_HEARTBEAT_INTERVAL");raw!=""{var err error;interval,err=time.ParseDuration(raw);if err!=nil{return fmt.Errorf("invalid heartbeat interval: %w",err)}}
-	return agent.Run(ctx,agent.Config{ServerURL:serverURL,DeviceID:deviceID,Token:token,HeartbeatInterval:interval,EnableRuntimeInfo:os.Getenv("AGENT_ENABLE_RUNTIME_INFO")=="true",SharedDirectory:os.Getenv("AGENT_SHARED_DIRECTORY"),FileReadDirectory:os.Getenv("AGENT_FILE_READ_DIRECTORY"),FileTreeDirectory:os.Getenv("AGENT_FILE_TREE_DIRECTORY")},log.Printf)
+	return agent.Run(ctx,agent.Config{ServerURL:serverURL,DeviceID:deviceID,Token:token,HeartbeatInterval:interval,EnableRuntimeInfo:os.Getenv("AGENT_ENABLE_RUNTIME_INFO")=="true",SharedDirectory:os.Getenv("AGENT_SHARED_DIRECTORY"),FileReadDirectory:os.Getenv("AGENT_FILE_READ_DIRECTORY"),FileTreeDirectory:os.Getenv("AGENT_FILE_TREE_DIRECTORY"),FileCreateDirectory:os.Getenv("AGENT_FILE_CREATE_DIRECTORY")},log.Printf)
 }

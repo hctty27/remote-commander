@@ -22,6 +22,7 @@ type Config struct {
  SharedDirectory string
  FileReadDirectory string
  FileTreeDirectory string
+ FileCreateDirectory string
 }
 
 func Run(ctx context.Context, cfg Config, logf func(string, ...any)) error {
@@ -72,14 +73,14 @@ func runSession(ctx context.Context, cfg Config) error {
 	header := make(http.Header)
 	header.Set("Authorization", "Bearer "+cfg.Token)
 	options:=&websocket.DialOptions{HTTPHeader: header, HTTPClient: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	if cfg.EnableRuntimeInfo || cfg.SharedDirectory!="" || cfg.FileReadDirectory!="" || cfg.FileTreeDirectory!="" {options.Subprotocols=[]string{protocol.RPCSubprotocol}}
+	if cfg.EnableRuntimeInfo || cfg.SharedDirectory!="" || cfg.FileReadDirectory!="" || cfg.FileTreeDirectory!="" || cfg.FileCreateDirectory!="" {options.Subprotocols=[]string{protocol.RPCSubprotocol}}
 	conn, _, err := websocket.Dial(ctx, endpoint, options)
 	if err != nil {
 		return fmt.Errorf("connect to control plane: %w", err)
 	}
 	defer conn.Close(websocket.StatusNormalClosure, "agent stopping")
 	conn.SetReadLimit(64<<10)
-	if conn.Subprotocol()==protocol.RPCSubprotocol && (cfg.EnableRuntimeInfo||cfg.SharedDirectory!=""||cfg.FileReadDirectory!=""||cfg.FileTreeDirectory!="") {return runRealtime(ctx,conn,cfg)}
+	if conn.Subprotocol()==protocol.RPCSubprotocol && (cfg.EnableRuntimeInfo||cfg.SharedDirectory!=""||cfg.FileReadDirectory!=""||cfg.FileTreeDirectory!=""||cfg.FileCreateDirectory!="") {return runRealtime(ctx,conn,cfg)}
 
 	for {
 		if err := wsjson.Write(ctx, conn, protocol.AgentMessage{

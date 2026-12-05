@@ -65,6 +65,7 @@ small{color:#94a3bd}a{color:#9eb4ff}#error{color:#ff9b9b}
 <option value="catalog:read">Shared directory metadata (catalog:read)</option>
 <option value="file:read">Shared text file read (file:read)</option>
 <option value="tree:read">Shared directory tree read and search (tree:read)</option>
+<option value="file:create">Reviewed new text file (file:create)</option>
 </select>
 <button type="submit" value="GET" class="secondary">Check permissions</button>
 <button type="submit" value="PUT">Grant operation</button>
@@ -81,7 +82,7 @@ small{color:#94a3bd}a{color:#9eb4ff}#error{color:#ff9b9b}
 </section>
 <section aria-label="Approval review">
 <h2>Approval review</h2>
-<p>Use a separate authorized reviewer token. Runtime information approvals may be reviewed when explicitly enabled. Other operations remain disabled.</p>
+<p>Use a separate authorized reviewer token. Runtime information and new text file approvals may be reviewed when explicitly enabled. Other operations remain disabled.</p>
 <label for="review-token">Reviewer access token</label>
 <input id="review-token" type="password" autocomplete="off">
 <button id="refresh-review" type="button" class="secondary">Refresh approvals</button>
@@ -279,6 +280,34 @@ document.getElementById('refresh-review').addEventListener('click',async()=>{
      });
      panel.append(button);
     }
+   }
+   if(item.kind==='file.create'&&item.state==='pending'){
+    const preview=document.createElement('button');preview.type='button';preview.textContent='Review exact file creation';
+    preview.addEventListener('click',async()=>{
+     if(version!==reviewVersion)return;
+     preview.disabled=true;
+     try{
+      const response=await fetch('/api/approval-review/file-create?id='+encodeURIComponent(item.id),{headers:{Authorization:'Bearer '+reviewInput.value.trim()}});
+      if(!response.ok)throw new Error('Preview unavailable: HTTP '+response.status);
+      const draft=await response.json();if(version!==reviewVersion)return;
+      const info=document.createElement('p');info.textContent='Create only (never overwrite): '+draft.name+' · '+draft.bytes+' bytes · SHA-256 '+draft.sha256;
+      const pre=document.createElement('pre');pre.style.whiteSpace='pre-wrap';pre.style.overflowWrap='anywhere';pre.textContent=JSON.stringify(draft.text);
+      panel.append(info,pre);
+      for(const allow of [true,false]){
+       const button=document.createElement('button');button.type='button';button.textContent=allow?'Approve exact text once':'Reject';
+       button.addEventListener('click',async()=>{
+        if(version!==reviewVersion)return;
+        if(!confirm((allow?'Approve':'Reject')+' creation of '+draft.name+' on '+item.device_id+' with the exact displayed text?'))return;
+        button.disabled=true;
+        try{
+         const result=await fetch('/api/approval-review/file-create',{method:'POST',headers:{Authorization:'Bearer '+reviewInput.value.trim(),'Content-Type':'application/json'},body:JSON.stringify({id:item.id,fingerprint:draft.fingerprint,allow})});
+         if(!result.ok)throw new Error('Decision failed: HTTP '+result.status);
+         if(version===reviewVersion)document.getElementById('refresh-review').click();
+        }catch(e){if(version===reviewVersion){reviewStatus.textContent=e.message;button.disabled=false;}}
+       });panel.append(button);
+      }
+     }catch(e){if(version===reviewVersion){reviewStatus.textContent=e.message;preview.disabled=false;}}
+    });panel.append(preview);
    }
    reviewList.append(panel);
   }

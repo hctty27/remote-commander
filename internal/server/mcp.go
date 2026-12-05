@@ -25,6 +25,11 @@ type readSharedFileParams struct {
  DeviceID string `json:"device_id" jsonschema:"Stable device identifier"`
  Name string `json:"name" jsonschema:"Single visible file name in locally configured text read directory; no path"`
 }
+type createFileParams struct {
+ DeviceID string `json:"device_id" jsonschema:"Authorized device identifier"`
+ Name string `json:"name" jsonschema:"New visible .txt filename only; no path"`
+ Text string `json:"text" jsonschema:"Exact UTF-8 text, maximum 8192 bytes"`
+}
 type treePathParams struct {
  DeviceID string `json:"device_id" jsonschema:"Authorized device identifier"`
  Path string `json:"path,omitempty" jsonschema:"Slash-separated relative path within the explicitly configured tree; empty means root for listing or search"`
@@ -130,6 +135,17 @@ func (s *Server) newMCPHandler() http.Handler {
  mcp.AddTool(mcpServer,&mcp.Tool{Name:"search_file_contents",Description:"Bounded recursive literal text search in the explicitly enabled tree; returns matching relative paths only. At most 16 small text reads and 100 entries. Requires files:tree scope and tree:read grant. Truncated results are not exhaustive."},func(ctx context.Context,req *mcp.CallToolRequest,p *treeSearchParams)(*mcp.CallToolResult,any,error){
  if p==nil{return nil,nil,fmt.Errorf("parameters required")};r,e:=s.sharedTreeRPC(ctx,p.DeviceID,protocol.MethodTreeSearch,p.Path,p.Query,"mcp.search_file_contents");if e!=nil{return nil,nil,e};return jsonToolResult(r.Tree)
  })
+	if s.cfg.FileCreateEnabled {
+ mcp.AddTool(mcpServer,&mcp.Tool{Name:"request_create_file",Description:"Request human approval to create a new .txt file in an explicitly configured private Linux Agent directory. Does not write. Requires files:create scope and file:create grant."},func(ctx context.Context,req *mcp.CallToolRequest,p *createFileParams)(*mcp.CallToolResult,any,error){
+ if p==nil{return nil,nil,fmt.Errorf("parameters required")};r,e:=s.requestFileCreate(ctx,p.DeviceID,p.Name,p.Text);if e!=nil{return nil,nil,e};return jsonToolResult(r)
+ })
+ mcp.AddTool(mcpServer,&mcp.Tool{Name:"get_file_create_approval",Description:"Check your own file creation approval status. Consumed means authorized dispatch, not necessarily success."},func(ctx context.Context,req *mcp.CallToolRequest,p *runtimeApprovalParams)(*mcp.CallToolResult,any,error){
+ if p==nil{return nil,nil,fmt.Errorf("approval_id required")};r,e:=s.ownFileCreate(ctx,p.ApprovalID);if e!=nil{return nil,nil,e};return jsonToolResult(r)
+ })
+ mcp.AddTool(mcpServer,&mcp.Tool{Name:"execute_create_file",Description:"Execute the exact reviewed file creation once by approval ID. Never overwrites; no argument substitution or automatic retry. Unknown outcome requires manual inspection."},func(ctx context.Context,req *mcp.CallToolRequest,p *runtimeApprovalParams)(*mcp.CallToolResult,any,error){
+ if p==nil{return nil,nil,fmt.Errorf("approval_id required")};r,e:=s.executeFileCreate(ctx,p.ApprovalID);if e!=nil{return nil,nil,e};return jsonToolResult(r)
+ })
+ }
 	return mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return mcpServer },
 		&mcp.StreamableHTTPOptions{

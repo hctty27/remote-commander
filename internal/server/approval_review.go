@@ -34,7 +34,8 @@ func(s *Server) requireApprovalReviewer(next http.Handler)http.Handler{
 		for _,subject:=range s.cfg.ApprovalReviewerSubjects{if subject==result.Subject{allowed=true;break}}
 		if !scoped||!allowed{http.Error(w,"reviewer access denied",403);return}
 		principal:=accountIdentity{Issuer:result.Issuer,Subject:result.Subject}
-		next.ServeHTTP(w,r.WithContext(context.WithValue(r.Context(),accountContextKey{},principal)))
+		ctx,cancel:=context.WithDeadline(r.Context(),time.Unix(result.Expires,0));defer cancel()
+		next.ServeHTTP(w,r.WithContext(context.WithValue(ctx,accountContextKey{},principal)))
 	})
 }
 

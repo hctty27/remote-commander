@@ -26,6 +26,7 @@ type Config struct {
 	AdminWebClientSecret string
 	ApprovalReviewerSubjects []string
 	RuntimeApprovalRequired bool
+	FileCreateEnabled bool
 	AdminSubjects []string
 	MCPAccessToken         string
 	AdminAPIToken          string
@@ -57,6 +58,9 @@ func Load() (Config, error) {
 		PairingTokenTTL:         10 * time.Minute,
 	}
 
+	if raw := strings.TrimSpace(os.Getenv("FILE_CREATE_ENABLED")); raw != "" {
+		switch raw {case "true":cfg.FileCreateEnabled=true;case "false":default:return Config{},fmt.Errorf("FILE_CREATE_ENABLED must be true or false")}
+	}
 	if raw := strings.TrimSpace(os.Getenv("RUNTIME_APPROVAL_REQUIRED")); raw != "" {
 		switch raw {case "true":cfg.RuntimeApprovalRequired=true;case "false":default:return Config{},fmt.Errorf("RUNTIME_APPROVAL_REQUIRED must be true or false")}
 	}
@@ -115,7 +119,7 @@ func (c Config) Validate() error {
 			if subject==""||len(subject)>255||strings.ContainsAny(subject,"\r\n\t ") {return fmt.Errorf("invalid admin subject")}
 		}
 	}
-	if c.RuntimeApprovalRequired&&(c.OAuthIssuer==""||len(c.ApprovalReviewerSubjects)==0){return fmt.Errorf("runtime approvals require OAuth and named approval reviewers")}
+	if (c.RuntimeApprovalRequired||c.FileCreateEnabled)&&(c.OAuthIssuer==""||len(c.ApprovalReviewerSubjects)==0){return fmt.Errorf("operation approvals require OAuth and named approval reviewers")}
 	if len(c.ApprovalReviewerSubjects)>0 {
 		if c.OAuthIssuer=="" {return fmt.Errorf("approval reviewers require OAuth")}
 		if len(c.ApprovalReviewerSubjects)>100 {return fmt.Errorf("too many approval reviewer subjects")}

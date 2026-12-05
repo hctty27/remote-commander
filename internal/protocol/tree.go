@@ -50,6 +50,7 @@ func(t *SharedTree)valid()bool{
 // Bind every response to the exact dispatched request, not just its RPC ID.
 func(r RPCResponse) MatchesRequest(q RPCRequest)bool{
  if r.ID!=q.ID||!q.Valid()||!r.Matches(q.Method){return false}
+ if r.Creation!=nil{return q.Create!=nil&&r.Creation.Name==q.Create.Name&&r.Creation.Bytes==len(q.Create.Text)&&r.Creation.SHA256==TextSHA256(q.Create.Text)}
  if r.File!=nil{return r.File.Name==q.Name}
  if r.Tree!=nil{
   if r.Tree.Base!=q.Name{return false}

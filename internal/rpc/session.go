@@ -1,5 +1,5 @@
-// Package rpc implements bounded, connection-local read-only requests.
-// It does not authorize callers. No public API invokes Call in this milestone.
+// Package rpc implements bounded, connection-local requests.
+// It does not authorize callers; mutation requests must be authorized before enqueue.
 package rpc
 
 import (
@@ -43,14 +43,22 @@ func(s *Session)CallTree(ctx context.Context,method,path,query string)(protocol.
  if method!=protocol.MethodTreeRead&&method!=protocol.MethodTreeList&&method!=protocol.MethodTreeFind&&method!=protocol.MethodTreeSearch{return protocol.RPCResponse{},ErrUnsupported}
  return s.call(ctx,method,path,query)
 }
+func(s *Session)CallCreate(ctx context.Context,input protocol.FileCreateRequest)(protocol.RPCResponse,error){
+ return s.callRequest(ctx,protocol.RPCRequest{Method:protocol.MethodFileCreate,Create:&input})
+}
 func(s *Session)call(ctx context.Context,method,name,query string)(protocol.RPCResponse,error){
- if !(protocol.RPCRequest{ID:"00000000000000000000000000000000",Method:method,Name:name,Query:query}).Valid(){return protocol.RPCResponse{},ErrUnsupported}
+ return s.callRequest(ctx,protocol.RPCRequest{Method:method,Name:name,Query:query})
+}
+func(s *Session)callRequest(ctx context.Context,request protocol.RPCRequest)(protocol.RPCResponse,error){
+ request.ID="00000000000000000000000000000000"
+ if !request.Valid(){return protocol.RPCResponse{},ErrUnsupported}
  ctx,cancel:=context.WithTimeout(ctx,MaxWait);defer cancel()
  if err:=ctx.Err();err!=nil{return protocol.RPCResponse{},err}
  random:=make([]byte,16)
  if _,err:=rand.Read(random);err!=nil{return protocol.RPCResponse{},err}
  id:=hex.EncodeToString(random)
- p:=&pending{request:protocol.RPCRequest{ID:id,Method:method,Name:name,Query:query},result:make(chan protocol.RPCResponse,1)}
+ request.ID=id
+ p:=&pending{request:request,result:make(chan protocol.RPCResponse,1)}
  s.mu.Lock()
  if s.stopped{s.mu.Unlock();return protocol.RPCResponse{},ErrClosed}
  if len(s.pending)>=MaxPending{s.mu.Unlock();return protocol.RPCResponse{},ErrBusy}

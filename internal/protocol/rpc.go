@@ -15,6 +15,7 @@ type RPCRequest struct {
  Method string `json:"method"`
  Name string `json:"name,omitempty"`
  Query string `json:"query,omitempty"`
+ Create *FileCreateRequest `json:"create,omitempty"`
 }
 
 type RuntimeInfo struct {
@@ -31,6 +32,7 @@ type RPCResponse struct {
  Catalog *SharedCatalog `json:"catalog,omitempty"`
  File *SharedFile `json:"file,omitempty"`
  Tree *SharedTree `json:"tree,omitempty"`
+ Creation *FileCreationReceipt `json:"creation,omitempty"`
  Error string `json:"error,omitempty"`
 }
 
@@ -42,7 +44,8 @@ func ValidRequestID(id string)bool{
 
 func(r RPCResponse) Valid()bool{
  if !ValidRequestID(r.ID){return false}
- if r.Error!=""{return r.Runtime==nil && r.Catalog==nil && r.File==nil && r.Tree==nil && (r.Error=="unsupported_method"||r.Error=="catalog_unavailable"||r.Error=="file_unavailable"||r.Error=="tree_unavailable")}
+ if r.Error!=""{return r.Runtime==nil && r.Catalog==nil && r.File==nil && r.Tree==nil && r.Creation==nil && (r.Error=="unsupported_method"||r.Error=="catalog_unavailable"||r.Error=="file_unavailable"||r.Error=="tree_unavailable"||r.Error=="create_not_committed"||r.Error=="create_unknown")}
+ if r.Creation!=nil{return r.Runtime==nil&&r.Catalog==nil&&r.File==nil&&r.Tree==nil&&r.Creation.valid()}
  if r.Tree!=nil{return r.Runtime==nil&&r.Catalog==nil&&r.File==nil&&r.Tree.valid()}
  if r.File!=nil{return r.Runtime==nil&&r.Catalog==nil&&r.File.valid()}
  if r.Catalog!=nil{return r.Runtime==nil && r.Catalog.valid()}
@@ -95,6 +98,7 @@ func(r RPCResponse)Matches(method string)bool{
  case MethodRuntimeInfo:return r.Error==""&&r.Runtime!=nil
  case MethodSharedCatalog:return r.Error=="catalog_unavailable"||r.Catalog!=nil
  case MethodSharedFile,MethodTreeRead:return r.Error=="file_unavailable"||r.File!=nil
+ case MethodFileCreate:return r.Error=="create_not_committed"||r.Error=="create_unknown"||r.Creation!=nil
  case MethodTreeList,MethodTreeFind,MethodTreeSearch:return r.Error=="tree_unavailable"||r.Tree!=nil
  }
  return false
@@ -123,6 +127,8 @@ func ValidSharedText(text string)bool{
 func(f *SharedFile)valid()bool{return ValidTreePath(f.Name,false)&&ValidSharedText(f.Text)}
 func(r RPCRequest)Valid()bool{
  if !ValidRequestID(r.ID){return false}
+ if r.Method==MethodFileCreate{return r.Name==""&&r.Query==""&&r.Create!=nil&&r.Create.valid()}
+ if r.Create!=nil{return false}
  switch r.Method{case MethodRuntimeInfo,MethodSharedCatalog:return r.Name==""&&r.Query=="";case MethodSharedFile:return ValidSharedFileName(r.Name)&&r.Query=="";case MethodTreeRead:return ValidTreePath(r.Name,false)&&r.Query=="";case MethodTreeList:return ValidTreePath(r.Name,true)&&r.Query=="";case MethodTreeFind,MethodTreeSearch:return ValidTreePath(r.Name,true)&&ValidTreeQuery(r.Query)}
  return false
 }

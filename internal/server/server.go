@@ -24,6 +24,7 @@ type Server struct {
 	persistence Persistence
 	webSessions webSessionStore
 	adminWebSessions webSessionStore
+	fileCreateDrafts createDraftStore
 	rpcSessions sync.Map // session ID -> *rpc.Session
 }
 
@@ -72,6 +73,7 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("/.well-known/oauth-protected-resource", s.handleProtectedResourceMetadata)
 	}
 	mux.Handle("/api/approval-review",s.requireMCPOrigin(s.requireApprovalReviewer(http.HandlerFunc(s.handleApprovalReview))))
+	if s.cfg.FileCreateEnabled{mux.Handle("/api/approval-review/file-create",s.requireMCPOrigin(s.requireApprovalReviewer(http.HandlerFunc(s.handleFileCreateReview))))}
 	if s.cfg.RuntimeApprovalRequired{mux.Handle("/api/approval-review/decision",s.requireMCPOrigin(s.requireApprovalReviewer(http.HandlerFunc(s.handleRuntimeApprovalDecision))))}
 	mux.Handle("/api/audit",s.requireAdmin(http.HandlerFunc(s.handleAudit)))
 	mux.Handle("/api/capability-grants",s.requireAdmin(http.HandlerFunc(s.handleCapabilityGrants)))

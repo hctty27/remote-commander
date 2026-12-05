@@ -20,6 +20,8 @@ func localRPC(cfg Config,r protocol.RPCRequest)protocol.RPCResponse{
    if text,err:=readSharedText(cfg.FileReadDirectory,r.Name);err==nil{return protocol.RPCResponse{ID:r.ID,File:&protocol.SharedFile{Name:r.Name,Text:text}}}
    return protocol.RPCResponse{ID:r.ID,Error:"file_unavailable"}
   }
+ case protocol.MethodFileCreate:
+  if cfg.FileCreateDirectory!=""{return createSharedTextRPC(cfg.FileCreateDirectory,r)}
  case protocol.MethodTreeRead:
   if cfg.FileTreeDirectory!=""{
    if text,err:=readTreeText(cfg.FileTreeDirectory,r.Name);err==nil{return protocol.RPCResponse{ID:r.ID,File:&protocol.SharedFile{Name:r.Name,Text:text}}}
