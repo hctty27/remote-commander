@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feature/**"]
+    tags: ['v*']
   pull_request:
     branches: [main]
 
@@ -13,6 +14,22 @@ jobs:
   test:
     name: Test and build
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: remote_commander_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d remote_commander_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/remote_commander_test?sslmode=disable
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -21,10 +38,13 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: "1.27.4"
-          cache: true
+          cache: false
 
       - name: Resolve dependencies
         run: go mod tidy
+
+      - name: Check Linux installer syntax
+        run: bash -n scripts/install-agent-linux.sh
 
       - name: Run tests
         run: go test -race -cover ./...
@@ -36,3 +56,159 @@ jobs:
         run: |
           go build ./cmd/server
           go build ./cmd/agent
+
+  windows-test:
+    name: Native Windows agent tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - run: go mod tidy
+      - name: Check PowerShell installer syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'scripts/install-agent-windows.ps1'), [ref]$tokens, [ref]$errors)
+          if ($errors.Count -gt 0) { $errors | Write-Error; exit 1 }
+      - run: go test ./internal/agent ./cmd/agent
+      - run: go vet ./internal/agent ./cmd/agent
+
+  agent-artifacts:
+    name: Build agent artifacts
+    runs-on: ubuntu-latest
+    needs: [test, windows-test]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - run: go mod tidy
+      - name: Cross-compile agents
+        run: bash scripts/build-agents.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: remote-commander-agents
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  container-test:
+    name: Build and smoke-test server image
+    runs-on: ubuntu-latest
+    needs: [test]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t remote-commander:ci .
+      - name: Verify image and health endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker network create rc-ci
+          cleanup() {
+            result=$?
+            if [[ "$result" -ne 0 ]]; then
+              docker logs rc-ci-db 2>&1 || true
+              docker logs rc-ci-app 2>&1 || true
+            fi
+            docker rm -f rc-ci-app rc-ci-db >/dev/null 2>&1 || true
+            docker network rm rc-ci >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run -d --name rc-ci-db --network rc-ci -e POSTGRES_PASSWORD=ci-only -e POSTGRES_DB=remote_commander postgres:18-alpine
+          # Initialization uses a temporary Unix socket server. Wait for authenticated TCP SQL.
+          ready=false
+          for i in $(seq 1 90); do
+            if docker exec -e PGPASSWORD=ci-only rc-ci-db psql -h 127.0.0.1 -U postgres -d remote_commander -v ON_ERROR_STOP=1 -Atc 'SELECT 1' | grep -qx 1; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$ready" != true ]]; then docker logs rc-ci-db; exit 1; fi
+          docker run -d --name rc-ci-app --network rc-ci -p 127.0.0.1:18080:8080 \
+            -e DATABASE_URL=postgres://postgres:ci-only@rc-ci-db:5432/remote_commander?sslmode=disable \
+            -e MCP_ACCESS_TOKEN=ci-only-mcp-token-at-least-32-characters \
+            -e ADMIN_API_TOKEN=ci-only-admin-token-at-least-32-characters remote-commander:ci
+          for i in $(seq 1 45); do
+            if curl --fail --silent http://127.0.0.1:18080/readyz; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:18080/readyz
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18080/mcp)" = 401
+
+  release-auth-gate:
+    name: Require real OAuth provider acceptance before release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - run: go mod tidy
+      - run: python3 -m unittest discover -s deploy/auth-lab -p 'test_*.py'
+      - run: python3 deploy/auth-lab/smoke.py
+
+  release:
+    name: Publish tagged agent release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [agent-artifacts, container-test, release-auth-gate]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Require tag commit on main
+        run: |
+          git fetch origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - uses: actions/download-artifact@v4
+        with:
+          name: remote-commander-agents
+          path: dist
+      - name: Verify checksums
+        run: cd dist && sha256sum -c SHA256SUMS
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
+
+  publish-image:
+    name: Publish tagged server image
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [release, container-test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify release tag ancestry and version
+        shell: bash
+        run: |
+          git fetch origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+      - name: Publish immutable version and commit tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          image=ghcr.io/hctty27/remote-commander
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build --label "org.opencontainers.image.source=https://github.com/hctty27/remote-commander" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$image:$GITHUB_REF_NAME" -t "$image:sha-$GITHUB_SHA" .
+          docker push "$image:$GITHUB_REF_NAME"
+          docker push "$image:sha-$GITHUB_SHA"

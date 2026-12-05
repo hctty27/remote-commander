@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
-	"runtime"
 	"strings"
 	"time"
 
@@ -16,23 +14,20 @@ import (
 )
 
 type Config struct {
-	ServerURL        string
-	DeviceID         string
-	DeviceName       string
-	Token            string
+	ServerURL         string
+	DeviceID          string
+	Token             string
 	HeartbeatInterval time.Duration
+	EnableRuntimeInfo bool
+ SharedDirectory string
+ FileReadDirectory string
+ FileTreeDirectory string
+ FileCreateDirectory string
 }
 
 func Run(ctx context.Context, cfg Config, logf func(string, ...any)) error {
 	if cfg.ServerURL == "" || cfg.DeviceID == "" || cfg.Token == "" {
-		return fmt.Errorf("SERVER_URL, DEVICE_ID and AGENT_TOKEN are required")
-	}
-	if cfg.DeviceName == "" {
-		hostname, err := os.Hostname()
-		if err != nil {
-			return fmt.Errorf("resolve hostname: %w", err)
-		}
-		cfg.DeviceName = hostname
+		return fmt.Errorf("SERVER_URL, DEVICE_ID and device token are required")
 	}
 	if cfg.HeartbeatInterval == 0 {
 		cfg.HeartbeatInterval = 15 * time.Second
@@ -41,7 +36,7 @@ func Run(ctx context.Context, cfg Config, logf func(string, ...any)) error {
 		return fmt.Errorf("heartbeat interval must be between 5s and 1m")
 	}
 	if len(cfg.Token) < 32 {
-		return fmt.Errorf("AGENT_TOKEN must contain at least 32 characters")
+		return fmt.Errorf("device token must contain at least 32 characters")
 	}
 	if logf == nil {
 		logf = func(string, ...any) {}
@@ -53,8 +48,7 @@ func Run(ctx context.Context, cfg Config, logf func(string, ...any)) error {
 		if ctx.Err() != nil {
 			return nil
 		}
-		logf("connection ended: %v; retrying in %s", err, backoff)
-
+		logf("device %s connection ended: %v; retrying in %s", cfg.DeviceID, err, backoff)
 		timer := time.NewTimer(backoff)
 		select {
 		case <-ctx.Done():
@@ -72,27 +66,28 @@ func Run(ctx context.Context, cfg Config, logf func(string, ...any)) error {
 }
 
 func runSession(ctx context.Context, cfg Config) error {
-	endpoint, err := agentEndpoint(cfg.ServerURL, cfg)
+	endpoint, err := agentEndpoint(cfg.ServerURL)
 	if err != nil {
 		return err
 	}
 	header := make(http.Header)
 	header.Set("Authorization", "Bearer "+cfg.Token)
-
-	conn, _, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{HTTPHeader: header})
+	options:=&websocket.DialOptions{HTTPHeader: header, HTTPClient: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	if cfg.EnableRuntimeInfo || cfg.SharedDirectory!="" || cfg.FileReadDirectory!="" || cfg.FileTreeDirectory!="" || cfg.FileCreateDirectory!="" {options.Subprotocols=[]string{protocol.RPCSubprotocol}}
+	conn, _, err := websocket.Dial(ctx, endpoint, options)
 	if err != nil {
 		return fmt.Errorf("connect to control plane: %w", err)
 	}
 	defer conn.Close(websocket.StatusNormalClosure, "agent stopping")
+	conn.SetReadLimit(64<<10)
+	if conn.Subprotocol()==protocol.RPCSubprotocol && (cfg.EnableRuntimeInfo||cfg.SharedDirectory!=""||cfg.FileReadDirectory!=""||cfg.FileTreeDirectory!=""||cfg.FileCreateDirectory!="") {return runRealtime(ctx,conn,cfg)}
 
 	for {
 		if err := wsjson.Write(ctx, conn, protocol.AgentMessage{
-			Type:   protocol.MessageHeartbeat,
-			SentAt: time.Now().UTC(),
+			Type: protocol.MessageHeartbeat, SentAt: time.Now().UTC(),
 		}); err != nil {
 			return fmt.Errorf("send heartbeat: %w", err)
 		}
-
 		readCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		var ack protocol.AgentMessage
 		err := wsjson.Read(readCtx, conn, &ack)
@@ -100,10 +95,18 @@ func runSession(ctx context.Context, cfg Config) error {
 		if err != nil {
 			return fmt.Errorf("read heartbeat acknowledgement: %w", err)
 		}
-		if ack.Type != protocol.MessageHeartbeatAck {
+		if ack.Type != protocol.MessageHeartbeatAck || ack.Response != nil {
 			return fmt.Errorf("unexpected control-plane message %q", ack.Type)
 		}
-
+		if ack.Request != nil {
+			if !cfg.EnableRuntimeInfo {return fmt.Errorf("RPC capability disabled")}
+			if !protocol.ValidRequestID(ack.Request.ID) {return fmt.Errorf("invalid RPC request ID")}
+			response:=runtimeRPC(*ack.Request)
+			writeCtx,stop:=context.WithTimeout(ctx,5*time.Second)
+			err:=wsjson.Write(writeCtx,conn,protocol.AgentMessage{Type:protocol.MessageRPCResponse,Response:&response})
+			stop()
+			if err!=nil{return fmt.Errorf("send RPC response: %w",err)}
+		}
 		timer := time.NewTimer(cfg.HeartbeatInterval)
 		select {
 		case <-ctx.Done():
@@ -114,10 +117,10 @@ func runSession(ctx context.Context, cfg Config) error {
 	}
 }
 
-func agentEndpoint(baseURL string, cfg Config) (string, error) {
+func agentEndpoint(baseURL string) (string, error) {
 	u, err := url.Parse(baseURL)
-	if err != nil {
-		return "", fmt.Errorf("parse SERVER_URL: %w", err)
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("SERVER_URL must be an absolute URL")
 	}
 	switch u.Scheme {
 	case "http":
@@ -128,17 +131,12 @@ func agentEndpoint(baseURL string, cfg Config) (string, error) {
 	default:
 		return "", fmt.Errorf("SERVER_URL must use http, https, ws or wss")
 	}
-	if u.Path == "" || u.Path == "/" {
-		u.Path = "/agent/connect"
-	} else {
-		u.Path = strings.TrimRight(u.Path, "/") + "/agent/connect"
+	u.Path = strings.TrimRight(u.Path, "/") + "/agent/connect"
+	u.RawQuery = ""
+	u.Fragment = ""
+	if u.Scheme == "ws" && !isLoopbackHost(u.Hostname()) {
+		return "", fmt.Errorf("unencrypted websocket is allowed only for localhost development")
 	}
-	query := u.Query()
-	query.Set("device_id", cfg.DeviceID)
-	query.Set("device_name", cfg.DeviceName)
-	query.Set("os", runtime.GOOS)
-	query.Set("arch", runtime.GOARCH)
-	query.Set("agent_version", "0.1.0-dev")
-	u.RawQuery = query.Encode()
 	return u.String(), nil
 }
+

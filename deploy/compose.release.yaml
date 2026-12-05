@@ -1,0 +1,10 @@
+# Production overlay: requires a verified, explicitly pinned image and external database.
+services:
+  remote-commander:
+    image: ${REMOTE_COMMANDER_IMAGE:?set a verified GHCR image tag or digest}
+    build: !reset null
+    environment:
+      APP_ENV: production
+    pull_policy: always
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"]

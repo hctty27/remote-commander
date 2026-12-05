@@ -4,17 +4,13 @@ import (
 	"context"
 	"log"
 	"net/http"
-	"regexp"
-	"strings"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"github.com/hctty27/remote-commander/internal/device"
 	"github.com/hctty27/remote-commander/internal/protocol"
+	"github.com/hctty27/remote-commander/internal/rpc"
 )
-
-var deviceIDPattern = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
 
 func (s *Server) handleAgentConnection(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
@@ -22,72 +18,97 @@ func (s *Server) handleAgentConnection(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !validBearer(r, s.cfg.AgentBootstrapToken) {
+	token, ok := bearerToken(r)
+	if !ok {
+		w.Header().Set("WWW-Authenticate", "Bearer realm=\"Remote Commander Agent\"")
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if s.identities == nil {
+		http.Error(w, "persistence is not configured", http.StatusServiceUnavailable)
+		return
+	}
+	info, found, err := s.identities.AuthenticateDevice(r.Context(), hashSecret(token))
+	if err != nil {
+		http.Error(w, "unable to authenticate device", http.StatusInternalServerError)
+		return
+	}
+	if !found {
 		w.Header().Set("WWW-Authenticate", "Bearer realm=\"Remote Commander Agent\"")
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
 
-	query := r.URL.Query()
-	info := device.Info{
-		ID:           strings.TrimSpace(query.Get("device_id")),
-		Name:         strings.TrimSpace(query.Get("device_name")),
-		OS:           strings.TrimSpace(query.Get("os")),
-		Architecture: strings.TrimSpace(query.Get("arch")),
-		AgentVersion: strings.TrimSpace(query.Get("agent_version")),
-	}
-	if !deviceIDPattern.MatchString(info.ID) {
-		http.Error(w, "invalid device_id", http.StatusBadRequest)
-		return
-	}
-	if info.Name == "" || len(info.Name) > 128 {
-		http.Error(w, "device_name must contain 1 to 128 characters", http.StatusBadRequest)
-		return
-	}
-	if len(info.OS) > 32 || len(info.Architecture) > 32 || len(info.AgentVersion) > 64 {
-		http.Error(w, "device metadata is too long", http.StatusBadRequest)
-		return
-	}
-
-	conn, err := websocket.Accept(w, r, nil)
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols:[]string{protocol.RPCSubprotocol}})
 	if err != nil {
 		return
 	}
 	defer conn.Close(websocket.StatusNormalClosure, "connection closed")
 	conn.SetReadLimit(64 << 10)
 
-	sessionID, registered, err := s.devices.Connect(info)
+	sessionID, registered, err := s.devices.Connect(r.Context(), info)
 	if err != nil {
 		_ = conn.Close(websocket.StatusInternalError, "unable to register device")
 		return
 	}
+	rpcSession:=rpc.New()
+	realtime:=conn.Subprotocol()==protocol.RPCSubprotocol
+	sessionCtx,stopSession:=context.WithCancel(r.Context())
+	writerDone:=make(chan struct{})
+	if realtime {
+		s.rpcSessions.Store(sessionID,rpcSession)
+		go func(){
+			defer close(writerDone)
+			for{
+				select{case <-sessionCtx.Done():return;case <-rpcSession.Ready():}
+				for request:=rpcSession.Next();request!=nil;request=rpcSession.Next(){
+					if !s.devices.Heartbeat(sessionCtx,info.ID,sessionID){stopSession();return}
+					writeCtx,stop:=context.WithTimeout(sessionCtx,5*time.Second)
+					err:=wsjson.Write(writeCtx,conn,protocol.AgentMessage{Type:protocol.MessageRPCRequest,Request:request})
+					stop()
+					if err!=nil{stopSession();return}
+				}
+			}
+		}()
+	}else{close(writerDone)}
+	defer func(){stopSession();rpcSession.Close();s.rpcSessions.Delete(sessionID);<-writerDone}()
 	log.Printf("agent connected: device_id=%s os=%s arch=%s", registered.ID, registered.OS, registered.Architecture)
 	defer func() {
-		s.devices.Disconnect(info.ID, sessionID)
+		disconnectCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		s.devices.Disconnect(disconnectCtx, info.ID, sessionID)
 		log.Printf("agent disconnected: device_id=%s", info.ID)
 	}()
 
 	for {
-		readCtx, cancel := context.WithTimeout(r.Context(), 3*s.cfg.AgentHeartbeatInterval+5*time.Second)
+		readCtx, cancel := context.WithTimeout(sessionCtx, 3*s.cfg.AgentHeartbeatInterval+5*time.Second)
 		var message protocol.AgentMessage
 		err := wsjson.Read(readCtx, conn, &message)
 		cancel()
 		if err != nil {
 			return
 		}
-		if message.Type != protocol.MessageHeartbeat {
+		if message.Type != protocol.MessageHeartbeat && message.Type != protocol.MessageRPCResponse {
 			_ = conn.Close(websocket.StatusPolicyViolation, "unsupported agent message")
 			return
 		}
-		if !s.devices.Heartbeat(info.ID, sessionID) {
+		if !s.devices.Heartbeat(r.Context(), info.ID, sessionID) {
 			_ = conn.Close(websocket.StatusPolicyViolation, "agent session is no longer active")
 			return
 		}
-		ack := protocol.AgentMessage{
-			Type:     protocol.MessageHeartbeatAck,
-			ServerAt: time.Now().UTC(),
+		if message.Type==protocol.MessageRPCResponse{
+			if !realtime||message.Request!=nil||message.Response==nil||!message.Response.Valid(){
+				_ = conn.Close(websocket.StatusPolicyViolation,"invalid RPC response");return
+			}
+			rpcSession.Deliver(*message.Response)
+			continue
 		}
-		if err := wsjson.Write(r.Context(), conn, ack); err != nil {
+		if message.Request!=nil||message.Response!=nil{_ = conn.Close(websocket.StatusPolicyViolation,"invalid heartbeat");return}
+		ack := protocol.AgentMessage{Type: protocol.MessageHeartbeatAck, ServerAt: time.Now().UTC()}
+		writeCtx,stop:=context.WithTimeout(r.Context(),5*time.Second)
+		err=wsjson.Write(writeCtx,conn,ack)
+		stop()
+		if err != nil {
 			return
 		}
 	}
