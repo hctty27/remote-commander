@@ -30,7 +30,11 @@ func TestDeviceCapabilities(t *testing.T){
  if err:=p.GrantDeviceRead(ctx,issuer,subject,id);err!=nil{t.Fatal(err)}
  check(issuer,subject,CapabilityRuntimeRead,false)
  if err:=p.GrantDeviceCapability(ctx,issuer,subject,id,CapabilityRuntimeRead);err!=nil{t.Fatal(err)}
- check(issuer,subject,CapabilityRuntimeRead,true);check(issuer,subject,CapabilityCatalogRead,false);check(issuer,subject+"-bob",CapabilityRuntimeRead,false);check(issuer+"/other",subject,CapabilityRuntimeRead,false)
+ check(issuer,subject,CapabilityRuntimeRead,true);check(issuer,subject,CapabilityFileRead,false);check(issuer,subject,CapabilityCatalogRead,false);check(issuer,subject+"-bob",CapabilityRuntimeRead,false);check(issuer+"/other",subject,CapabilityRuntimeRead,false)
+ if err:=p.GrantDeviceCapability(ctx,issuer,subject,id,CapabilityFileRead);err!=nil{t.Fatal(err)}
+ check(issuer,subject,CapabilityFileRead,true)
+ if err:=p.RevokeDeviceCapability(ctx,issuer,subject,id,CapabilityFileRead);err!=nil{t.Fatal(err)}
+ check(issuer,subject,CapabilityFileRead,false)
  if err:=p.RevokeDeviceCapability(ctx,issuer,subject,id,CapabilityRuntimeRead);err!=nil{t.Fatal(err)}
  check(issuer,subject,CapabilityRuntimeRead,false)
  if err:=p.GrantDeviceCapability(ctx,issuer,subject,id,CapabilityRuntimeRead);err!=nil{t.Fatal(err)}

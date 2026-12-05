@@ -36,13 +36,17 @@ type Session struct {
 func New()*Session{return &Session{pending:make(map[string]*pending),closed:make(chan struct{}),ready:make(chan struct{},1)}}
 
 func(s *Session)Call(ctx context.Context,method string)(protocol.RPCResponse,error){
- if method!=protocol.MethodRuntimeInfo&&method!=protocol.MethodSharedCatalog{return protocol.RPCResponse{},ErrUnsupported}
+ return s.call(ctx,method,"")
+}
+func(s *Session)CallFile(ctx context.Context,name string)(protocol.RPCResponse,error){return s.call(ctx,protocol.MethodSharedFile,name)}
+func(s *Session)call(ctx context.Context,method,name string)(protocol.RPCResponse,error){
+ if (method==protocol.MethodSharedFile&&!protocol.ValidSharedFileName(name))||(method!=protocol.MethodSharedFile&&(name!=""||(method!=protocol.MethodRuntimeInfo&&method!=protocol.MethodSharedCatalog))){return protocol.RPCResponse{},ErrUnsupported}
  ctx,cancel:=context.WithTimeout(ctx,MaxWait);defer cancel()
  if err:=ctx.Err();err!=nil{return protocol.RPCResponse{},err}
  random:=make([]byte,16)
  if _,err:=rand.Read(random);err!=nil{return protocol.RPCResponse{},err}
  id:=hex.EncodeToString(random)
- p:=&pending{request:protocol.RPCRequest{ID:id,Method:method},result:make(chan protocol.RPCResponse,1)}
+ p:=&pending{request:protocol.RPCRequest{ID:id,Method:method,Name:name},result:make(chan protocol.RPCResponse,1)}
  s.mu.Lock()
  if s.stopped{s.mu.Unlock();return protocol.RPCResponse{},ErrClosed}
  if len(s.pending)>=MaxPending{s.mu.Unlock();return protocol.RPCResponse{},ErrBusy}
@@ -81,7 +85,7 @@ func(s *Session)Deliver(r protocol.RPCResponse)bool{
  if !r.Valid(){return false}
  s.mu.Lock();defer s.mu.Unlock()
  p:=s.pending[r.ID]
- if s.stopped||p==nil||!p.sent||!r.Matches(p.request.Method){return false}
+ if s.stopped||p==nil||!p.sent||!r.Matches(p.request.Method)||(r.File!=nil&&r.File.Name!=p.request.Name){return false}
  select{case p.result<-r:p.sent=false;return true;default:return false}
 }
 

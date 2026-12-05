@@ -37,7 +37,7 @@ func runRealtime(parent context.Context,conn *websocket.Conn,cfg Config)error{
    if msg.Request!=nil||msg.Response!=nil{return fmt.Errorf("invalid heartbeat acknowledgement")}
    lastAck=time.Now()
   case protocol.MessageRPCRequest:
-   if msg.Request==nil||msg.Response!=nil||!protocol.ValidRequestID(msg.Request.ID){return fmt.Errorf("invalid RPC request")}
+   if msg.Request==nil||msg.Response!=nil||!msg.Request.Valid(){return fmt.Errorf("invalid RPC request")}
    response:=localRPC(cfg,*msg.Request)
    if err:=write(protocol.AgentMessage{Type:protocol.MessageRPCResponse,Response:&response});err!=nil{return err}
   default:return fmt.Errorf("unsupported message")

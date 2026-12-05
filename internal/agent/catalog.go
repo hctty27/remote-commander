@@ -11,9 +11,15 @@ import (
 // localRPC exposes only the explicit capabilities selected on this host.
 // Directory catalog is metadata only, with no remote path parameter.
 func localRPC(cfg Config,r protocol.RPCRequest)protocol.RPCResponse{
+ if !r.Valid(){return protocol.RPCResponse{ID:r.ID,Error:"unsupported_method"}}
  switch r.Method{
  case protocol.MethodRuntimeInfo:
   if cfg.EnableRuntimeInfo{return runtimeRPC(r)}
+ case protocol.MethodSharedFile:
+  if cfg.FileReadDirectory!="" {
+   if text,err:=readSharedText(cfg.FileReadDirectory,r.Name);err==nil{return protocol.RPCResponse{ID:r.ID,File:&protocol.SharedFile{Name:r.Name,Text:text}}}
+   return protocol.RPCResponse{ID:r.ID,Error:"file_unavailable"}
+  }
  case protocol.MethodSharedCatalog:
   if cfg.SharedDirectory!="" {
    if catalog,err:=sharedCatalog(cfg.SharedDirectory);err==nil{return protocol.RPCResponse{ID:r.ID,Catalog:catalog}}

@@ -8,10 +8,11 @@ import (
 const (
  CapabilityRuntimeRead = "runtime:read"
  CapabilityCatalogRead = "catalog:read"
+ CapabilityFileRead = "file:read"
 )
 var ErrInvalidCapability=errors.New("invalid device capability")
 func ValidCapability(capability string)bool{
- return capability==CapabilityRuntimeRead||capability==CapabilityCatalogRead
+ return capability==CapabilityRuntimeRead||capability==CapabilityCatalogRead||capability==CapabilityFileRead
 }
 
 // A capability requires a current base device grant and is generation-bound.

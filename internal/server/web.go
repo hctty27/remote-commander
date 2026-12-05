@@ -63,6 +63,7 @@ small{color:#94a3bd}a{color:#9eb4ff}#error{color:#ff9b9b}
 <select id="capability-kind">
 <option value="runtime:read">Runtime metrics (runtime:read)</option>
 <option value="catalog:read">Shared directory metadata (catalog:read)</option>
+<option value="file:read">Shared text file read (file:read)</option>
 </select>
 <button type="submit" value="GET" class="secondary">Check permissions</button>
 <button type="submit" value="PUT">Grant operation</button>

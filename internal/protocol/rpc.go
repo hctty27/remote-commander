@@ -4,6 +4,8 @@ import ("encoding/hex"; "encoding/json"; "math"; "strings"; "unicode"; "unicode/
 
 const MethodRuntimeInfo="runtime.info"
 const MethodSharedCatalog="shared.catalog"
+const MethodSharedFile="shared.file.read"
+const MaxSharedFileBytes=8<<10
 const MaxCatalogEntries=100
 // Leave room for RPC envelope overhead within the 64 KiB WebSocket frame limit.
 const MaxCatalogJSONBytes=48<<10
@@ -11,6 +13,7 @@ const MaxCatalogJSONBytes=48<<10
 type RPCRequest struct {
  ID string `json:"id"`
  Method string `json:"method"`
+ Name string `json:"name,omitempty"`
 }
 
 type RuntimeInfo struct {
@@ -25,6 +28,7 @@ type RPCResponse struct {
  ID string `json:"id"`
  Runtime *RuntimeInfo `json:"runtime,omitempty"`
  Catalog *SharedCatalog `json:"catalog,omitempty"`
+ File *SharedFile `json:"file,omitempty"`
  Error string `json:"error,omitempty"`
 }
 
@@ -36,7 +40,8 @@ func ValidRequestID(id string)bool{
 
 func(r RPCResponse) Valid()bool{
  if !ValidRequestID(r.ID){return false}
- if r.Error!=""{return r.Runtime==nil && r.Catalog==nil && (r.Error=="unsupported_method"||r.Error=="catalog_unavailable")}
+ if r.Error!=""{return r.Runtime==nil && r.Catalog==nil && r.File==nil && (r.Error=="unsupported_method"||r.Error=="catalog_unavailable"||r.Error=="file_unavailable")}
+ if r.File!=nil{return r.Runtime==nil&&r.Catalog==nil&&r.File.valid()}
  if r.Catalog!=nil{return r.Runtime==nil && r.Catalog.valid()}
  return r.Runtime!=nil && len(r.Runtime.OS)>0 && len(r.Runtime.OS)<=32 &&
  len(r.Runtime.Architecture)>0 && len(r.Runtime.Architecture)<=32 &&
@@ -86,6 +91,24 @@ func(r RPCResponse)Matches(method string)bool{
  switch method {
  case MethodRuntimeInfo:return r.Error==""&&r.Runtime!=nil
  case MethodSharedCatalog:return r.Error=="catalog_unavailable"||r.Catalog!=nil
+ case MethodSharedFile:return r.Error=="file_unavailable"||r.File!=nil
  }
+ return false
+}
+
+// A single visible leaf name, never a path. Conservative portable spelling.
+func ValidSharedFileName(name string)bool{
+ return ValidCatalogName(name)&&strings.TrimSpace(name)==name&&!strings.HasSuffix(name,".")&&!strings.ContainsAny(name,"<>\"|?*")
+}
+type SharedFile struct{ Name string `json:"name"`; Text string `json:"text"` }
+func ValidSharedText(text string)bool{
+ if len(text)>MaxSharedFileBytes||!utf8.ValidString(text){return false}
+ for _,r:=range text{if unicode.IsControl(r)&&r!='\n'&&r!='\r'&&r!='\t'{return false}}
+ return true
+}
+func(f *SharedFile)valid()bool{return ValidSharedFileName(f.Name)&&ValidSharedText(f.Text)}
+func(r RPCRequest)Valid()bool{
+ if !ValidRequestID(r.ID){return false}
+ switch r.Method{case MethodRuntimeInfo,MethodSharedCatalog:return r.Name=="";case MethodSharedFile:return ValidSharedFileName(r.Name)}
  return false
 }

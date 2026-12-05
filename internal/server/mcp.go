@@ -20,6 +20,10 @@ type runtimeReadParams struct {
  ApprovalID string `json:"approval_id,omitempty" jsonschema:"Single-use approval ID when runtime approval is required"`
 }
 type runtimeApprovalParams struct { ApprovalID string `json:"approval_id" jsonschema:"Approval ID belonging to current account"` }
+type readSharedFileParams struct {
+ DeviceID string `json:"device_id" jsonschema:"Stable device identifier"`
+ Name string `json:"name" jsonschema:"Single visible file name in locally configured text read directory; no path"`
+}
 type searchSharedDirectoryParams struct {
  DeviceID string `json:"device_id" jsonschema:"Stable device identifier"`
  Query string `json:"query" jsonschema:"Case-insensitive filename fragment, not a path"`
@@ -100,6 +104,10 @@ func (s *Server) newMCPHandler() http.Handler {
 		if err!=nil{return nil,nil,err}
 		return jsonToolResult(catalog)
 	})
+	mcp.AddTool(mcpServer,&mcp.Tool{Name:"read_shared_file",Description:"Read one UTF-8 text file of at most 8 KiB from a separately configured local Linux Agent directory. Requires OAuth files:read and device file:read grant. Single visible name only; no paths, links, special files or writes."},func(ctx context.Context,req *mcp.CallToolRequest,params *readSharedFileParams)(*mcp.CallToolResult,any,error){
+  if params==nil{return nil,nil,fmt.Errorf("device_id and name are required")}
+  file,err:=s.readSharedFile(ctx,params.DeviceID,params.Name);if err!=nil{return nil,nil,err};return jsonToolResult(file)
+ })
 	return mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return mcpServer },
 		&mcp.StreamableHTTPOptions{
