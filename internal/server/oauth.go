@@ -30,7 +30,7 @@ func (s *Server) handleProtectedResourceMetadata(w http.ResponseWriter, r *http.
 	writeJSON(w,200,map[string]any{
 		"resource": s.resourceURL(),
 		"authorization_servers": []string{s.cfg.OAuthIssuer},
-		"scopes_supported": []string{mcpReadScope,sharedCatalogScope,sharedFileScope},
+		"scopes_supported": []string{mcpReadScope,sharedCatalogScope,sharedFileScope,sharedTreeScope},
 		"bearer_methods_supported": []string{"header"},
 	})
 }
@@ -58,6 +58,8 @@ func (s *Server) mcpAuthorization(next http.Handler) http.Handler {
 		if catalogScoped&&result.Expires>time.Now().Unix(){ctx=context.WithValue(ctx,sharedCatalogScopeKey{},true)}
 		_,fileScoped:=result.authorizedScope(s.resourceURL(),s.cfg.OAuthIssuer,sharedFileScope,time.Now())
 		if fileScoped&&result.Expires>time.Now().Unix(){ctx=context.WithValue(ctx,sharedFileScopeKey{},time.Unix(result.Expires,0))}
+		_,treeScoped:=result.authorizedScope(s.resourceURL(),s.cfg.OAuthIssuer,sharedTreeScope,time.Now())
+		if treeScoped&&result.Expires>time.Now().Unix(){ctx=context.WithValue(ctx,sharedTreeScopeKey{},time.Unix(result.Expires,0))}
 		next.ServeHTTP(w,r.WithContext(ctx))
 	})
 }

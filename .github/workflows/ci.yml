@@ -142,10 +142,25 @@ jobs:
           curl --fail --silent http://127.0.0.1:18080/readyz
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18080/mcp)" = 401
 
+  release-auth-gate:
+    name: Require real OAuth provider acceptance before release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - run: go mod tidy
+      - run: python3 -m unittest discover -s deploy/auth-lab -p 'test_*.py'
+      - run: python3 deploy/auth-lab/smoke.py
+
   release:
     name: Publish tagged agent release
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [agent-artifacts, container-test]
+    needs: [agent-artifacts, container-test, release-auth-gate]
     runs-on: ubuntu-latest
     permissions:
       contents: write

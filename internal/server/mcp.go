@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/hctty27/remote-commander/internal/protocol"
 )
 
 type listDevicesParams struct{}
@@ -23,6 +24,15 @@ type runtimeApprovalParams struct { ApprovalID string `json:"approval_id" jsonsc
 type readSharedFileParams struct {
  DeviceID string `json:"device_id" jsonschema:"Stable device identifier"`
  Name string `json:"name" jsonschema:"Single visible file name in locally configured text read directory; no path"`
+}
+type treePathParams struct {
+ DeviceID string `json:"device_id" jsonschema:"Authorized device identifier"`
+ Path string `json:"path,omitempty" jsonschema:"Slash-separated relative path within the explicitly configured tree; empty means root for listing or search"`
+}
+type treeSearchParams struct {
+ DeviceID string `json:"device_id" jsonschema:"Authorized device identifier"`
+ Path string `json:"path,omitempty" jsonschema:"Relative starting directory; empty means root"`
+ Query string `json:"query" jsonschema:"Literal case-insensitive substring, maximum 128 bytes; no regex"`
 }
 type searchSharedDirectoryParams struct {
  DeviceID string `json:"device_id" jsonschema:"Stable device identifier"`
@@ -107,6 +117,18 @@ func (s *Server) newMCPHandler() http.Handler {
 	mcp.AddTool(mcpServer,&mcp.Tool{Name:"read_shared_file",Description:"Read one UTF-8 text file of at most 8 KiB from a separately configured local Linux or Windows Agent directory. Requires OAuth files:read and device file:read grant. Single visible name only; no paths, links, special files or writes."},func(ctx context.Context,req *mcp.CallToolRequest,params *readSharedFileParams)(*mcp.CallToolResult,any,error){
   if params==nil{return nil,nil,fmt.Errorf("device_id and name are required")}
   file,err:=s.readSharedFile(ctx,params.DeviceID,params.Name);if err!=nil{return nil,nil,err};return jsonToolResult(file)
+ })
+	mcp.AddTool(mcpServer,&mcp.Tool{Name:"list_directory",Description:"List immediate verified relative paths within an explicitly enabled Linux/Windows shared tree. Requires files:tree scope and tree:read grant. Bounded to 100 scanned entries; no writes."},func(ctx context.Context,req *mcp.CallToolRequest,p *treePathParams)(*mcp.CallToolResult,any,error){
+ if p==nil{return nil,nil,fmt.Errorf("parameters required")};r,e:=s.sharedTreeRPC(ctx,p.DeviceID,protocol.MethodTreeList,p.Path,"","mcp.list_directory");if e!=nil{return nil,nil,e};return jsonToolResult(r.Tree)
+ })
+ mcp.AddTool(mcpServer,&mcp.Tool{Name:"read_file",Description:"Read complete UTF-8 text up to 8 KiB via a relative path in the explicitly enabled tree. Requires files:tree scope and tree:read grant. No binary, links, special files or writes."},func(ctx context.Context,req *mcp.CallToolRequest,p *treePathParams)(*mcp.CallToolResult,any,error){
+ if p==nil{return nil,nil,fmt.Errorf("parameters required")};r,e:=s.sharedTreeRPC(ctx,p.DeviceID,protocol.MethodTreeRead,p.Path,"","mcp.read_file");if e!=nil{return nil,nil,e};return jsonToolResult(r.File)
+ })
+ mcp.AddTool(mcpServer,&mcp.Tool{Name:"search_files",Description:"Bounded recursive case-insensitive literal filename search within an explicitly enabled shared tree. Requires files:tree scope and tree:read grant. Truncated results are not exhaustive."},func(ctx context.Context,req *mcp.CallToolRequest,p *treeSearchParams)(*mcp.CallToolResult,any,error){
+ if p==nil{return nil,nil,fmt.Errorf("parameters required")};r,e:=s.sharedTreeRPC(ctx,p.DeviceID,protocol.MethodTreeFind,p.Path,p.Query,"mcp.search_files");if e!=nil{return nil,nil,e};return jsonToolResult(r.Tree)
+ })
+ mcp.AddTool(mcpServer,&mcp.Tool{Name:"search_file_contents",Description:"Bounded recursive literal text search in the explicitly enabled tree; returns matching relative paths only. At most 16 small text reads and 100 entries. Requires files:tree scope and tree:read grant. Truncated results are not exhaustive."},func(ctx context.Context,req *mcp.CallToolRequest,p *treeSearchParams)(*mcp.CallToolResult,any,error){
+ if p==nil{return nil,nil,fmt.Errorf("parameters required")};r,e:=s.sharedTreeRPC(ctx,p.DeviceID,protocol.MethodTreeSearch,p.Path,p.Query,"mcp.search_file_contents");if e!=nil{return nil,nil,e};return jsonToolResult(r.Tree)
  })
 	return mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return mcpServer },
