@@ -21,6 +21,7 @@ type Config struct {
 	WebTokenURL string
 	WebClientID string
 	WebClientSecret string
+	WebRegistrationEnabled bool
 	AdminWebClientID string
 	AdminWebClientSecret string
 	ApprovalReviewerSubjects []string
@@ -55,6 +56,9 @@ func Load() (Config, error) {
 		PairingTokenTTL:         10 * time.Minute,
 	}
 
+	if raw := strings.TrimSpace(os.Getenv("WEB_REGISTRATION_ENABLED")); raw != "" {
+		switch raw {case "true":cfg.WebRegistrationEnabled=true;case "false":default:return Config{},fmt.Errorf("WEB_REGISTRATION_ENABLED must be true or false")}
+	}
 	if raw := strings.TrimSpace(os.Getenv("AGENT_HEARTBEAT_INTERVAL")); raw != "" {
 		interval, err := time.ParseDuration(raw)
 		if err != nil {
@@ -131,6 +135,7 @@ func (c Config) Validate() error {
 			u,e:=url.Parse(raw);if e!=nil||u.Scheme!="https"||u.Hostname()==""||u.User!=nil||u.Fragment!=""||u.RawQuery!=""||u.ForceQuery||u.Opaque!=""{return fmt.Errorf("web OAuth endpoints must be absolute HTTPS URLs without credentials, query or fragment")}
 		}
 	}
+	if c.WebRegistrationEnabled&&c.WebClientID==""{return fmt.Errorf("web registration requires web OAuth")}
 	if c.AdminWebClientID!=""||c.AdminWebClientSecret!="" {
 		if c.WebClientID==""||c.AdminWebClientID==""||c.AdminWebClientSecret==""||c.AdminWebClientID==c.WebClientID||c.AdminWebClientID==c.OAuthClientID||len(c.AdminSubjects)==0{return fmt.Errorf("admin browser login requires web OAuth, named administrators and a separate confidential client")}
 	}

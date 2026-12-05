@@ -52,6 +52,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/readyz", s.handleReady)
 	if s.cfg.WebClientID!="" {
 		mux.HandleFunc("/login",s.handleWebLogin)
+		if s.cfg.WebRegistrationEnabled{mux.HandleFunc("/register",s.handleWebRegister)}
 		mux.HandleFunc("/auth/callback",s.handleWebCallback)
 		mux.HandleFunc("/logout",s.handleWebLogout)
 		mux.Handle("/api/session",s.requireMCPOrigin(http.HandlerFunc(s.handleWebSession)))

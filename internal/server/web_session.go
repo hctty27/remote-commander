@@ -78,6 +78,7 @@ type browserFlow struct {
  clientID,clientSecret,resource,callback,login,destination string
  stateCookie,sessionCookie,requestScope,requiredScope string
  admin bool
+ registration bool
 }
 func(s *Server) accountFlow()browserFlow{
  return browserFlow{store:&s.webSessions,clientID:s.cfg.WebClientID,clientSecret:s.cfg.WebClientSecret,resource:s.webResource(),callback:s.webCallback(),login:"/login",destination:"/web",stateCookie:webStateCookie,sessionCookie:webSessionCookie,requestScope:webScope+" "+mcpReadScope,requiredScope:webScope}
@@ -90,6 +91,10 @@ func(s *Server) isNamedAdmin(subject string)bool{
  for _,v:=range s.cfg.AdminSubjects{if subject==v{return true}};return false
 }
 func(s *Server) handleWebLogin(w http.ResponseWriter,r *http.Request){s.loginBrowser(w,r,s.accountFlow())}
+func(s *Server) handleWebRegister(w http.ResponseWriter,r *http.Request){
+ if !s.cfg.WebRegistrationEnabled||s.cfg.WebClientID==""{http.NotFound(w,r);return}
+ flow:=s.accountFlow();flow.registration=true;flow.login="/register";s.loginBrowser(w,r,flow)
+}
 func(s *Server) handleWebCallback(w http.ResponseWriter,r *http.Request){s.callbackBrowser(w,r,s.accountFlow())}
 func(s *Server) authenticateWeb(w http.ResponseWriter,r *http.Request)(webSession,introspectionResponse,bool){return s.authenticateBrowser(w,r,s.accountFlow())}
 func(s *Server) handleWebLogout(w http.ResponseWriter,r *http.Request){s.logoutBrowser(w,r,s.accountFlow())}
@@ -99,7 +104,9 @@ func(s *Server) handleAdminWebLogout(w http.ResponseWriter,r *http.Request){s.lo
 
 func(s *Server) loginBrowser(w http.ResponseWriter,r *http.Request,flow browserFlow){
  if r.Method==http.MethodGet{
-  servePairingHTML(w,`<!doctype html><html lang="en"><meta charset="utf-8"><title>Remote Commander sign in</title><h1>Remote Commander</h1><p>Sign in using the configured identity provider.</p><form method="post" action="`+flow.login+`"><button type="submit">Sign in</button></form></html>`)
+  label:="Sign in";link:=""
+  if flow.registration{label="Create account";link=`<p><a href="/login">Already have an account? Sign in</a></p>`}else if !flow.admin&&s.cfg.WebRegistrationEnabled{link=`<p><a href="/register">Create an account</a></p>`}
+  servePairingHTML(w,`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Remote Commander</title><h1>Remote Commander</h1><p>Continue using the configured identity provider.</p><form method="post" action="`+flow.login+`"><button type="submit">`+label+`</button></form>`+link+`</html>`)
   return
  }
  if r.Method!=http.MethodPost{w.Header().Set("Allow","GET, POST");http.Error(w,"method not allowed",405);return}
@@ -109,6 +116,7 @@ func(s *Server) loginBrowser(w http.ResponseWriter,r *http.Request,flow browserF
  u,err:=url.Parse(s.cfg.WebAuthorizationURL);if err!=nil{http.Error(w,"login unavailable",503);return}
  sum:=sha256.Sum256([]byte(verifier))
  q:=url.Values{"response_type":{"code"},"client_id":{flow.clientID},"redirect_uri":{flow.callback},"scope":{flow.requestScope},"resource":{flow.resource},"state":{state},"code_challenge":{base64.RawURLEncoding.EncodeToString(sum[:])},"code_challenge_method":{"S256"}}
+ if flow.registration{if flow.admin{http.Error(w,"registration unavailable",403);return};q.Set("prompt","create");q.Set("scope","openid "+flow.requestScope)}
  u.RawQuery=q.Encode()
  now:=time.Now()
  if old:=readWebCookie(r,flow.stateCookie);old!=""{flow.store.cancel(old)}

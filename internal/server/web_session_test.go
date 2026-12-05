@@ -59,3 +59,22 @@ func TestWebStateExpiry(t *testing.T){
  if !s.start("binding",webPending{state:"state",expires:now.Add(time.Second)},now){t.Fatal("start failed")}
  if _,ok:=s.take("binding","state",now.Add(2*time.Second));ok{t.Fatal("expired state accepted")}
 }
+
+func TestWebRegistrationOptIn(t *testing.T){
+ cfg:=testConfig();cfg.PublicBaseURL="https://rc.example";cfg.OAuthIssuer="https://auth.example";cfg.WebAuthorizationURL="https://auth.example/authorize";cfg.WebClientID="ordinary";cfg.WebClientSecret="test";cfg.AdminWebClientID="admin"
+ call:=func(s *Server,method,path,origin string)*httptest.ResponseRecorder{
+  r:=httptest.NewRequest(method,path,nil);if origin!=""{r.Header.Set("Origin",origin)}
+  w:=httptest.NewRecorder();s.Handler().ServeHTTP(w,r);return w
+ }
+ if w:=call(New(cfg),"GET","/register","");w.Code!=404{t.Fatal("registration enabled by default")}
+ cfg.WebRegistrationEnabled=true;s:=New(cfg)
+ if w:=call(s,"GET","/login","");w.Code!=200||!strings.Contains(w.Body.String(),"/register"){t.Fatal("registration link missing")}
+ if w:=call(s,"GET","/admin/login","");w.Code!=200||strings.Contains(w.Body.String(),"/register"){t.Fatal("registration exposed in admin flow")}
+ if w:=call(s,"GET","/register","");w.Code!=200||!strings.Contains(w.Body.String(),"Create account"){t.Fatal("registration page missing")}
+ if w:=call(s,"POST","/register","https://evil.example");w.Code!=403{t.Fatal("cross-origin registration accepted")}
+ w:=call(s,"POST","/register",cfg.PublicBaseURL);if w.Code!=303{t.Fatalf("registration start %d",w.Code)}
+ u,err:=url.Parse(w.Header().Get("Location"));if err!=nil{t.Fatal(err)};q:=u.Query()
+ if q.Get("prompt")!="create"||q.Get("client_id")!="ordinary"||q.Get("resource")!=cfg.PublicBaseURL+"/web"||q.Get("redirect_uri")!=cfg.PublicBaseURL+"/auth/callback"||q.Get("code_challenge_method")!="S256"||!strings.Contains(q.Get("scope"),"openid")||strings.Contains(q.Get("scope"),"admin:manage"){t.Fatal("invalid registration authorization")}
+ cookies:=w.Result().Cookies();if len(cookies)!=1||cookies[0].Name!=webStateCookie||!cookies[0].Secure||!cookies[0].HttpOnly{t.Fatal("registration must use ordinary protected state")}
+ if w:=call(s,"POST","/login",cfg.PublicBaseURL);w.Code!=303||strings.Contains(w.Header().Get("Location"),"prompt=create"){t.Fatal("normal login changed")}
+}
