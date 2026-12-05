@@ -42,6 +42,9 @@ func TestAdminBrowserSession(t *testing.T){
  var admin *http.Cookie
  for _,c:=range finish.Result().Cookies(){if c.Name=="__Host-rc-admin-session"{admin=c}}
  if admin==nil||!admin.HttpOnly||!admin.Secure||strings.Contains(admin.Value,"admin-token"){t.Fatal("unsafe admin session")}
+ ordinaryKey,err:=newSecret();if err!=nil{t.Fatal(err)}
+ if !s.webSessions.save(ordinaryKey,webSession{token:"ordinary-token",subject:"administrator",expires:time.Now().Add(time.Minute)},time.Now()){t.Fatal("ordinary session save failed")}
+ if w:=call("GET","/api/devices","","",&http.Cookie{Name:webSessionCookie,Value:ordinaryKey});w.Code!=401{t.Fatal("ordinary account cookie authorized administrator")}
  if w:=call("GET","/api/devices","","",admin);w.Code!=200{t.Fatalf("admin inventory %d",w.Code)}
  if w:=call("GET","/api/session","","",admin);w.Code!=401{t.Fatal("admin cookie accepted by ordinary session API")}
  if w:=call("GET","/api/devices","","invalid",admin);w.Code!=401{t.Fatal("malformed explicit authorization fell back to cookie")}

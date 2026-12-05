@@ -29,10 +29,10 @@ small{color:#94a3bd}a{color:#9eb4ff}#error{color:#ff9b9b}
 <body><main>
 <h1>Remote Commander</h1>
 <p>Create a short-lived, one-time pairing QR code. Use an OAuth access token for the admin resource and admin:manage scope. Shared administrator tokens are for local development only. The token is not saved by this page.</p>
+<!-- ADMIN_WEB_LOGIN -->
 <form id="form">
 <label for="admin-token">Administrator access token</label>
 <input id="admin-token" type="password" autocomplete="off" placeholder="Optional administrator OAuth access token">
-<!-- ADMIN_WEB_LOGIN -->
 <button type="submit">Generate pairing QR</button>
 <button id="refresh-devices" class="secondary" type="button">Refresh devices</button>
 </form>
@@ -101,6 +101,8 @@ const form=document.getElementById('form');
 const errorBox=document.getElementById('error');
 const result=document.getElementById('result');
 const adminHeaders=()=>{const value=document.getElementById('admin-token').value.trim();return value?{Authorization:'Bearer '+value}:{};};
+const adminLogout=document.getElementById('admin-logout');
+if(adminLogout)adminLogout.addEventListener('click',async()=>{adminLogout.disabled=true;try{const r=await fetch('/admin/logout',{method:'POST',credentials:'same-origin'});if(!r.ok)throw new Error('Sign out failed: HTTP '+r.status);location.replace('/admin/login');}catch(e){errorBox.textContent=e.message;adminLogout.disabled=false;}});
 form.addEventListener('submit',async event=>{
  event.preventDefault();errorBox.textContent='';result.hidden=true;
  const token=document.getElementById('admin-token').value.trim();
@@ -350,7 +352,7 @@ func (s *Server) handleAdminPage(w http.ResponseWriter, r *http.Request) {
 	}
 	page:=adminPage
 	if s.cfg.AdminWebClientID!="" {
-		page=strings.Replace(page,"<!-- ADMIN_WEB_LOGIN -->",`<p><a href="/admin/login">Sign in as administrator</a> · <form method="post" action="/admin/logout" style="display:inline"><button type="submit" class="secondary">Sign out administrator</button></form></p>`,1)
+		page=strings.Replace(page,"<!-- ADMIN_WEB_LOGIN -->",`<p><a href="/admin/login">Sign in as administrator</a> · <button id="admin-logout" type="button" class="secondary">Sign out administrator</button></p>`,1)
 	}
 	servePairingHTML(w,page)
 }
