@@ -204,7 +204,7 @@ capabilityForm.addEventListener('submit',async e=>{
   if(!response.ok)throw new Error((method==='GET'?'Lookup failed':'Change submitted; refresh failed')+': HTTP '+response.status);
   const state=await response.json();
   if(version!==capabilityVersion)return;
-  capabilityStatus.textContent='Base device access: '+(state.device_read?'granted':'not granted')+' · Runtime: '+(state.capabilities.includes('runtime:read')?'granted':'not granted')+' · Catalog: '+(state.capabilities.includes('catalog:read')?'granted':'not granted');
+  capabilityStatus.textContent='Base device access: '+(state.device_read?'granted':'not granted')+' · Capabilities: '+(state.capabilities.join(', ')||'none');
  }catch(error){if(version===capabilityVersion)capabilityStatus.textContent=error.message||'Request failed';}
  finally{controls.forEach(b=>b.disabled=false);}
 });

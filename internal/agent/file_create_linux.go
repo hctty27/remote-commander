@@ -36,7 +36,10 @@ func createSharedTextRPC(directory string,q protocol.RPCRequest)protocol.RPCResp
  if err!=nil||closeErr!=nil||!input.Live(time.Now()){return response}
  // Linux renameat2 NOREPLACE performs the existence test and publication
  // atomically. Unsupported filesystems fail closed; never fall back to rename.
- if err=unix.Renameat2(fd,temp,fd,input.Name,unix.RENAME_NOREPLACE);err!=nil{return response}
+ if err=unix.Renameat2(fd,temp,fd,input.Name,unix.RENAME_NOREPLACE);err!=nil{
+  switch err{case unix.EEXIST,unix.ENOSYS,unix.EINVAL,unix.EOPNOTSUPP,unix.EXDEV,unix.EACCES,unix.EPERM:default:response.Error="create_unknown"}
+  return response
+ }
  if err=unix.Fsync(fd);err!=nil{response.Error="create_unknown";return response}
  response.Error=""
  response.Creation=&protocol.FileCreationReceipt{Name:input.Name,Bytes:len(input.Text),SHA256:protocol.TextSHA256(input.Text)}

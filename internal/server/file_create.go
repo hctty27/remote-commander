@@ -68,6 +68,7 @@ func(s *Server) ownFileCreate(ctx context.Context,id string)(approvalSummary,err
  a,expiry,ok:=s.createAccount(ctx);if !ok||!validRuntimeApprovalID(id){return approvalSummary{},errors.New("approval unavailable")}
  p,ok:=s.persistence.(fileCreateStore);if !ok{return approvalSummary{},errors.New("approval unavailable")}
  ctx,cancel:=context.WithDeadline(ctx,expiry);defer cancel()
+ ctx,stop:=context.WithTimeout(ctx,5*time.Second);defer stop()
  record,found,err:=p.GetApproval(ctx,id)
  if err!=nil||!found||record.Issuer!=a.Issuer||record.Subject!=a.Subject||record.Kind!=fileCreateKind{return approvalSummary{},errors.New("approval unavailable")}
  return runtimeApprovalSummary(record),nil

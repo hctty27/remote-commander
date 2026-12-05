@@ -20,7 +20,7 @@ type FileCreationReceipt struct{
 }
 func ValidCreateText(name,text string)bool{
  if !ValidSharedFileName(name)||!strings.HasSuffix(strings.ToLower(name),".txt")||!ValidSharedText(text){return false}
- for _,r:=range text{if unicode.Is(unicode.Cf,r)||r=='\u2028'||r=='\u2029'{return false}}
+ for _,r:=range name+text{if unicode.Is(unicode.Cf,r)||r=='\u2028'||r=='\u2029'{return false}}
  return true
 }
 func(r FileCreateRequest)valid()bool{return r.DeadlineMillis>0&&ValidCreateText(r.Name,r.Text)}
