@@ -2,6 +2,7 @@ package server
 
 import (
  "context"
+ "bytes"
  "errors"
  "time"
  "github.com/hctty27/remote-commander/internal/protocol"
@@ -19,7 +20,12 @@ func(s *Server) runtimeInfo(ctx context.Context,id string)(*protocol.RuntimeInfo
  return response.Runtime,nil
 }
 
-func(s *Server) readAgentRPC(ctx context.Context,id,method,action string)(result *protocol.RPCResponse,err error){
+func(s *Server) readAgentRPC(ctx context.Context,id,method,action string)(*protocol.RPCResponse,error){
+ if method==protocol.MethodRuntimeInfo&&s.cfg.RuntimeApprovalRequired{return nil,errors.New("runtime approval required")}
+ return s.readAgentRPCBound(ctx,id,method,action,nil)
+}
+
+func(s *Server) readAgentRPCBound(ctx context.Context,id,method,action string,expectedGeneration []byte)(result *protocol.RPCResponse,err error){
  outcome:="denied"
  defer func(){
   if e:=s.auditRead(ctx,action,id,outcome);e!=nil{result=nil;err=errors.New("audit unavailable")}
@@ -31,7 +37,7 @@ func(s *Server) readAgentRPC(ctx context.Context,id,method,action string)(result
  access,ok:=s.persistence.(generationAccessStore)
  if !ok{return nil,errors.New("access store unavailable")}
  sessionID,generation,ok:=s.devices.CurrentSession(id)
- if !ok||len(generation)!=32{return nil,errors.New("device unavailable or access denied")}
+ if !ok||len(generation)!=32||(expectedGeneration!=nil&&!bytes.Equal(generation,expectedGeneration)){return nil,errors.New("device unavailable or access denied")}
  verify:=func()(bool,error){
   current,_,exists:=s.devices.CurrentSession(id)
   if !exists||current!=sessionID{return false,nil}

@@ -15,6 +15,11 @@ type getDeviceStatusParams struct {
 	DeviceID string `json:"device_id" jsonschema:"Stable device identifier, for example work-win"`
 }
 
+type runtimeReadParams struct {
+ DeviceID string `json:"device_id" jsonschema:"Stable device identifier"`
+ ApprovalID string `json:"approval_id,omitempty" jsonschema:"Single-use approval ID when runtime approval is required"`
+}
+type runtimeApprovalParams struct { ApprovalID string `json:"approval_id" jsonschema:"Approval ID belonging to current account"` }
 type searchSharedDirectoryParams struct {
  DeviceID string `json:"device_id" jsonschema:"Stable device identifier"`
  Query string `json:"query" jsonschema:"Case-insensitive filename fragment, not a path"`
@@ -61,12 +66,22 @@ func (s *Server) newMCPHandler() http.Handler {
 	mcp.AddTool(mcpServer,&mcp.Tool{
 		Name:"get_system_info",
 		Description:"Read limited Go runtime information from an explicitly enabled, authorized device: OS, architecture, logical CPU count, Go version and available aggregate CPU, memory, system-volume and uptime counters. OAuth required.",
-	},func(ctx context.Context,req *mcp.CallToolRequest,params *getDeviceStatusParams)(*mcp.CallToolResult,any,error){
+	},func(ctx context.Context,req *mcp.CallToolRequest,params *runtimeReadParams)(*mcp.CallToolResult,any,error){
 		if params==nil{return nil,nil,fmt.Errorf("device_id is required")}
-		info,err:=s.runtimeInfo(ctx,params.DeviceID)
+		info,err:=s.runtimeInfoWithApproval(ctx,params.DeviceID,params.ApprovalID)
 		if err!=nil{return nil,nil,err}
 		return jsonToolResult(info)
 	})
+	if s.cfg.RuntimeApprovalRequired {
+	 mcp.AddTool(mcpServer,&mcp.Tool{Name:"request_runtime_approval",Description:"Request human approval for one system information read on the authorized device. This does not execute the operation."},func(ctx context.Context,req *mcp.CallToolRequest,params *getDeviceStatusParams)(*mcp.CallToolResult,any,error){
+	  if params==nil{return nil,nil,fmt.Errorf("device_id is required")}
+	  record,err:=s.requestRuntimeApproval(ctx,params.DeviceID);if err!=nil{return nil,nil,err};return jsonToolResult(record)
+	 })
+	 mcp.AddTool(mcpServer,&mcp.Tool{Name:"get_runtime_approval",Description:"Check your own system information approval status. Does not execute the operation."},func(ctx context.Context,req *mcp.CallToolRequest,params *runtimeApprovalParams)(*mcp.CallToolResult,any,error){
+	  if params==nil{return nil,nil,fmt.Errorf("approval_id is required")}
+	  record,err:=s.ownRuntimeApproval(ctx,params.ApprovalID);if err!=nil{return nil,nil,err};return jsonToolResult(record)
+	 })
+	}
 	mcp.AddTool(mcpServer,&mcp.Tool{
 		Name:"list_shared_directory",
 		Description:"List a bounded set of names in the single locally configured shared directory. Requires OAuth files:catalog scope and device grant. Includes optional size and modification time metadata. No paths, file contents, recursion or writes.",

@@ -72,6 +72,7 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("/.well-known/oauth-protected-resource", s.handleProtectedResourceMetadata)
 	}
 	mux.Handle("/api/approval-review",s.requireMCPOrigin(s.requireApprovalReviewer(http.HandlerFunc(s.handleApprovalReview))))
+	if s.cfg.RuntimeApprovalRequired{mux.Handle("/api/approval-review/decision",s.requireMCPOrigin(s.requireApprovalReviewer(http.HandlerFunc(s.handleRuntimeApprovalDecision))))}
 	mux.Handle("/api/audit",s.requireAdmin(http.HandlerFunc(s.handleAudit)))
 	mux.Handle("/api/capability-grants",s.requireAdmin(http.HandlerFunc(s.handleCapabilityGrants)))
 	mux.Handle("/api/access-grants", s.requireAdmin( http.HandlerFunc(s.handleAccessGrants)))

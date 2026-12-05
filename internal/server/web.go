@@ -79,7 +79,7 @@ small{color:#94a3bd}a{color:#9eb4ff}#error{color:#ff9b9b}
 </section>
 <section aria-label="Approval review">
 <h2>Approval review</h2>
-<p>Use a separate authorized reviewer token. Only approval metadata is available; decisions are not enabled.</p>
+<p>Use a separate authorized reviewer token. Runtime information approvals may be reviewed when explicitly enabled. Other operations remain disabled.</p>
 <label for="review-token">Reviewer access token</label>
 <input id="review-token" type="password" autocomplete="off">
 <button id="refresh-review" type="button" class="secondary">Refresh approvals</button>
@@ -259,7 +259,26 @@ document.getElementById('refresh-review').addEventListener('click',async()=>{
    const panel=document.createElement('article');
    const title=document.createElement('strong');title.textContent=item.kind+' · '+item.state;
    const detail=document.createElement('p');detail.textContent=[item.device_id,item.subject,item.reviewer,new Date(item.expires_at).toLocaleString()].filter(Boolean).join(' · ');
-   panel.append(title,detail);reviewList.append(panel);
+   panel.append(title,detail);
+   if(item.kind==='runtime.info'&&item.state==='pending'){
+    const description=document.createElement('p');description.textContent='One system information read (OS, CPU, memory, system-volume and uptime counters when available). No commands, paths or writes.';
+    panel.append(description);
+    for(const allow of [true,false]){
+     const button=document.createElement('button');button.type='button';button.textContent=allow?'Approve once':'Reject';
+     button.addEventListener('click',async()=>{
+      if(version!==reviewVersion)return;
+      if(!confirm((allow?'Approve one system information read':'Reject system information read')+' for '+item.subject+' on '+item.device_id+'?'))return;
+      button.disabled=true;
+      try{
+       const response=await fetch('/api/approval-review/decision',{method:'POST',headers:{Authorization:'Bearer '+reviewInput.value.trim(),'Content-Type':'application/json'},body:JSON.stringify({id:item.id,allow})});
+       if(!response.ok)throw new Error('Decision failed: HTTP '+response.status);
+       if(version===reviewVersion)document.getElementById('refresh-review').click();
+      }catch(e){if(version===reviewVersion){reviewStatus.textContent=e.message;button.disabled=false;}}
+     });
+     panel.append(button);
+    }
+   }
+   reviewList.append(panel);
   }
   reviewStatus.textContent=rows.length+' approvals';
  }catch(e){if(version===reviewVersion)reviewStatus.textContent=e.message;}
