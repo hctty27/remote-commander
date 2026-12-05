@@ -31,7 +31,8 @@ small{color:#94a3bd}a{color:#9eb4ff}#error{color:#ff9b9b}
 <p>Create a short-lived, one-time pairing QR code. Use an OAuth access token for the admin resource and admin:manage scope. Shared administrator tokens are for local development only. The token is not saved by this page.</p>
 <form id="form">
 <label for="admin-token">Administrator access token</label>
-<input id="admin-token" type="password" autocomplete="off" required placeholder="Paste administrator OAuth access token">
+<input id="admin-token" type="password" autocomplete="off" placeholder="Optional administrator OAuth access token">
+<!-- ADMIN_WEB_LOGIN -->
 <button type="submit">Generate pairing QR</button>
 <button id="refresh-devices" class="secondary" type="button">Refresh devices</button>
 </form>
@@ -99,11 +100,12 @@ small{color:#94a3bd}a{color:#9eb4ff}#error{color:#ff9b9b}
 const form=document.getElementById('form');
 const errorBox=document.getElementById('error');
 const result=document.getElementById('result');
+const adminHeaders=()=>{const value=document.getElementById('admin-token').value.trim();return value?{Authorization:'Bearer '+value}:{};};
 form.addEventListener('submit',async event=>{
  event.preventDefault();errorBox.textContent='';result.hidden=true;
  const token=document.getElementById('admin-token').value.trim();
  try{
-  const response=await fetch('/api/pairings',{method:'POST',headers:{Authorization:'Bearer '+token}});
+  const response=await fetch('/api/pairings',{method:'POST',headers:adminHeaders()});
   if(!response.ok)throw new Error('Pairing request failed: HTTP '+response.status);
   const data=await response.json();
   document.getElementById('qr').src=data.qr_png_data_url;
@@ -119,7 +121,7 @@ async function refreshDevices(){
  const list=document.getElementById('device-list');
  list.replaceChildren();errorBox.textContent='';
  try{
-  const response=await fetch('/api/devices',{headers:{Authorization:'Bearer '+token}});
+  const response=await fetch('/api/devices',{headers:adminHeaders()});
   if(!response.ok)throw new Error('Device request failed: HTTP '+response.status);
   const devices=await response.json();
   document.getElementById('device-count').textContent=devices.length+' registered · '+devices.filter(d=>d.connected&&!d.revoked).length+' online';
@@ -134,7 +136,7 @@ async function refreshDevices(){
      if(!window.confirm('Revoke '+device.id+'? This invalidates its credential.'))return;
      button.disabled=true;
      try{
-      const result=await fetch('/api/devices/'+encodeURIComponent(device.id)+'/revoke',{method:'POST',headers:{Authorization:'Bearer '+document.getElementById('admin-token').value.trim()}});
+      const result=await fetch('/api/devices/'+encodeURIComponent(device.id)+'/revoke',{method:'POST',headers:adminHeaders()});
       if(!result.ok)throw new Error('Revocation failed: HTTP '+result.status);
       await refreshDevices();
      }catch(e){errorBox.textContent=e.message;button.disabled=false;}
@@ -157,7 +159,7 @@ grantForm.addEventListener('submit',async e=>{
  const buttons=grantForm.querySelectorAll('button');
  buttons.forEach(b=>b.disabled=true);grantStatus.textContent='Submitting…';
  try{
-  const response=await fetch('/api/access-grants',{method,headers:{Authorization:'Bearer '+document.getElementById('admin-token').value.trim(),'Content-Type':'application/json'},body:JSON.stringify({subject,device_id})});
+  const response=await fetch('/api/access-grants',{method,headers:{...adminHeaders(),'Content-Type':'application/json'},body:JSON.stringify({subject,device_id})});
   if(!response.ok)throw new Error('Request failed: HTTP '+response.status);
   grantStatus.textContent=method==='PUT'?'Read access granted.':'Read access revoked.';
  }catch(error){grantStatus.textContent=error.message;}
@@ -178,13 +180,13 @@ capabilityForm.addEventListener('submit',async e=>{
  const device_id=document.getElementById('capability-device').value;
  const capability=document.getElementById('capability-kind').value;
  const token=document.getElementById('admin-token').value.trim();
- if(!token){capabilityStatus.textContent='Administrator token required.';return;}
+
  if(method!=='GET'&&!window.confirm((method==='PUT'?'Grant ':'Revoke ')+capability+' for '+subject+' on '+device_id+'?'))return;
  const version=++capabilityVersion;
  const controls=capabilityForm.querySelectorAll('button');
  controls.forEach(b=>b.disabled=true);
  capabilityStatus.textContent='Submitting…';
- const headers={Authorization:'Bearer '+token};
+ const headers=adminHeaders();
  const endpoint='/api/capability-grants';
  const query=new URLSearchParams({subject,device_id});
  try{
@@ -214,7 +216,7 @@ async function loadAudit(older){
  try{
   const query=new URLSearchParams({limit:'50'});
   if(older)query.set('before',String(auditCursor));
-  const response=await fetch('/api/audit?'+query,{headers:{Authorization:'Bearer '+document.getElementById('admin-token').value.trim()}});
+  const response=await fetch('/api/audit?'+query,{headers:adminHeaders()});
   if(!response.ok)throw new Error('Audit request failed: HTTP '+response.status);
   const events=await response.json();
   for(const item of events){
@@ -346,7 +348,11 @@ func (s *Server) handleAdminPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	servePairingHTML(w, adminPage)
+	page:=adminPage
+	if s.cfg.AdminWebClientID!="" {
+		page=strings.Replace(page,"<!-- ADMIN_WEB_LOGIN -->",`<p><a href="/admin/login">Sign in as administrator</a> · <form method="post" action="/admin/logout" style="display:inline"><button type="submit" class="secondary">Sign out administrator</button></form></p>`,1)
+	}
+	servePairingHTML(w,page)
 }
 
 func (s *Server) handlePairPage(w http.ResponseWriter, r *http.Request) {

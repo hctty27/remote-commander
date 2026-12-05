@@ -206,7 +206,15 @@ def authorize(password, resource=RESOURCE, callback=CALLBACK):
         if status in (400, 403):
             return None
         result = parse_qs(urlsplit(location).query)
-        require(not result.get("code"), "provider issued authorization code for unknown resource")
+        if result.get("code"):
+            # Diagnose whether the provider also accepts the code at the token
+            # endpoint; still fail the authorization-endpoint conformance gate.
+            require(callback_matches(location, CALLBACK) and result.get("state") == [state]
+                    and len(result["code"]) == 1 and not result.get("error"),
+                    "invalid unknown-resource callback")
+            exchange_status, _, _ = exchange(result["code"][0], verifier, resource)
+            print(f"Unknown resource code exchange: HTTP {exchange_status}", flush=True)
+            raise RuntimeError("provider issued authorization code for unknown resource")
         require(status in (302, 303) and callback_matches(location, CALLBACK)
                 and result.get("state") == [state]
                 and result.get("error") == ["invalid_target"],

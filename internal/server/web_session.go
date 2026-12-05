@@ -73,9 +73,33 @@ func(s *Server) webOrigin(r *http.Request)bool{
 func(s *Server) webResource()string{return strings.TrimRight(s.cfg.PublicBaseURL,"/")+"/web"}
 func(s *Server) webCallback()string{return strings.TrimRight(s.cfg.PublicBaseURL,"/")+"/auth/callback"}
 func webHTTPClient()*http.Client{return &http.Client{Timeout:5*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}}
-func(s *Server) handleWebLogin(w http.ResponseWriter,r *http.Request){
+type browserFlow struct {
+ store *webSessionStore
+ clientID,clientSecret,resource,callback,login,destination string
+ stateCookie,sessionCookie,requestScope,requiredScope string
+ admin bool
+}
+func(s *Server) accountFlow()browserFlow{
+ return browserFlow{store:&s.webSessions,clientID:s.cfg.WebClientID,clientSecret:s.cfg.WebClientSecret,resource:s.webResource(),callback:s.webCallback(),login:"/login",destination:"/web",stateCookie:webStateCookie,sessionCookie:webSessionCookie,requestScope:webScope+" "+mcpReadScope,requiredScope:webScope}
+}
+func(s *Server) adminFlow()browserFlow{
+ origin:=strings.TrimRight(s.cfg.PublicBaseURL,"/")
+ return browserFlow{store:&s.adminWebSessions,clientID:s.cfg.AdminWebClientID,clientSecret:s.cfg.AdminWebClientSecret,resource:origin+"/admin",callback:origin+"/admin/auth/callback",login:"/admin/login",destination:"/admin",stateCookie:"__Host-rc-admin-login",sessionCookie:"__Host-rc-admin-session",requestScope:adminScope,requiredScope:adminScope,admin:true}
+}
+func(s *Server) isNamedAdmin(subject string)bool{
+ for _,v:=range s.cfg.AdminSubjects{if subject==v{return true}};return false
+}
+func(s *Server) handleWebLogin(w http.ResponseWriter,r *http.Request){s.loginBrowser(w,r,s.accountFlow())}
+func(s *Server) handleWebCallback(w http.ResponseWriter,r *http.Request){s.callbackBrowser(w,r,s.accountFlow())}
+func(s *Server) authenticateWeb(w http.ResponseWriter,r *http.Request)(webSession,introspectionResponse,bool){return s.authenticateBrowser(w,r,s.accountFlow())}
+func(s *Server) handleWebLogout(w http.ResponseWriter,r *http.Request){s.logoutBrowser(w,r,s.accountFlow())}
+func(s *Server) handleAdminWebLogin(w http.ResponseWriter,r *http.Request){s.loginBrowser(w,r,s.adminFlow())}
+func(s *Server) handleAdminWebCallback(w http.ResponseWriter,r *http.Request){s.callbackBrowser(w,r,s.adminFlow())}
+func(s *Server) handleAdminWebLogout(w http.ResponseWriter,r *http.Request){s.logoutBrowser(w,r,s.adminFlow())}
+
+func(s *Server) loginBrowser(w http.ResponseWriter,r *http.Request,flow browserFlow){
  if r.Method==http.MethodGet{
-  servePairingHTML(w,`<!doctype html><html lang="en"><meta charset="utf-8"><title>Remote Commander sign in</title><h1>Remote Commander</h1><p>Sign in using the configured identity provider.</p><form method="post" action="/login"><button type="submit">Sign in</button></form></html>`)
+  servePairingHTML(w,`<!doctype html><html lang="en"><meta charset="utf-8"><title>Remote Commander sign in</title><h1>Remote Commander</h1><p>Sign in using the configured identity provider.</p><form method="post" action="`+flow.login+`"><button type="submit">Sign in</button></form></html>`)
   return
  }
  if r.Method!=http.MethodPost{w.Header().Set("Allow","GET, POST");http.Error(w,"method not allowed",405);return}
@@ -84,19 +108,19 @@ func(s *Server) handleWebLogin(w http.ResponseWriter,r *http.Request){
  if e1!=nil||e2!=nil||e3!=nil{http.Error(w,"login unavailable",503);return}
  u,err:=url.Parse(s.cfg.WebAuthorizationURL);if err!=nil{http.Error(w,"login unavailable",503);return}
  sum:=sha256.Sum256([]byte(verifier))
- q:=url.Values{"response_type":{"code"},"client_id":{s.cfg.WebClientID},"redirect_uri":{s.webCallback()},"scope":{webScope+" "+mcpReadScope},"resource":{s.webResource()},"state":{state},"code_challenge":{base64.RawURLEncoding.EncodeToString(sum[:])},"code_challenge_method":{"S256"}}
+ q:=url.Values{"response_type":{"code"},"client_id":{flow.clientID},"redirect_uri":{flow.callback},"scope":{flow.requestScope},"resource":{flow.resource},"state":{state},"code_challenge":{base64.RawURLEncoding.EncodeToString(sum[:])},"code_challenge_method":{"S256"}}
  u.RawQuery=q.Encode()
  now:=time.Now()
- if old:=readWebCookie(r,webStateCookie);old!=""{s.webSessions.cancel(old)}
- if !s.webSessions.start(binding,webPending{state:state,verifier:verifier,expires:now.Add(5*time.Minute)},now){http.Error(w,"login capacity reached",503);return}
- webCookie(w,webStateCookie,binding,300)
+ if old:=readWebCookie(r,flow.stateCookie);old!=""{flow.store.cancel(old)}
+ if !flow.store.start(binding,webPending{state:state,verifier:verifier,expires:now.Add(5*time.Minute)},now){http.Error(w,"login capacity reached",503);return}
+ webCookie(w,flow.stateCookie,binding,300)
  http.Redirect(w,r,u.String(),http.StatusSeeOther)
 }
-func(s *Server) exchangeWebCode(ctx context.Context,code,verifier string)(string,error){
- form:=url.Values{"grant_type":{"authorization_code"},"code":{code},"redirect_uri":{s.webCallback()},"code_verifier":{verifier},"resource":{s.webResource()}}
+func(s *Server) exchangeBrowserCode(ctx context.Context,code,verifier string,flow browserFlow)(string,error){
+ form:=url.Values{"grant_type":{"authorization_code"},"code":{code},"redirect_uri":{flow.callback},"code_verifier":{verifier},"resource":{flow.resource}}
  req,err:=http.NewRequestWithContext(ctx,http.MethodPost,s.cfg.WebTokenURL,strings.NewReader(form.Encode()));if err!=nil{return "",err}
  req.Header.Set("Content-Type","application/x-www-form-urlencoded");req.Header.Set("Accept","application/json")
- req.SetBasicAuth(url.QueryEscape(s.cfg.WebClientID),url.QueryEscape(s.cfg.WebClientSecret))
+ req.SetBasicAuth(url.QueryEscape(flow.clientID),url.QueryEscape(flow.clientSecret))
  resp,err:=webHTTPClient().Do(req);if err!=nil{return "",err};defer resp.Body.Close()
  if resp.StatusCode!=200{return "",errors.New("code exchange denied")}
  raw,err:=io.ReadAll(io.LimitReader(resp.Body,65537));if err!=nil||len(raw)>65536{return "",errors.New("invalid token response")}
@@ -104,42 +128,42 @@ func(s *Server) exchangeWebCode(ctx context.Context,code,verifier string)(string
  if err=json.Unmarshal(raw,&token);err!=nil||!strings.EqualFold(token.TokenType,"Bearer")||len(token.AccessToken)==0||len(token.AccessToken)>8192||strings.ContainsAny(token.AccessToken,"\r\n\t "){return "",errors.New("invalid access token")}
  return token.AccessToken,nil
 }
-func(s *Server) handleWebCallback(w http.ResponseWriter,r *http.Request){
+func(s *Server) callbackBrowser(w http.ResponseWriter,r *http.Request,flow browserFlow){
  if r.Method!=http.MethodGet{w.Header().Set("Allow","GET");http.Error(w,"method not allowed",405);return}
- q:=r.URL.Query();binding:=readWebCookie(r,webStateCookie)
+ q:=r.URL.Query();binding:=readWebCookie(r,flow.stateCookie)
  if binding==""||len(q["state"])!=1||len(q.Get("state"))!=43{http.Error(w,"invalid login state",400);return}
- p,ok:=s.webSessions.take(binding,q.Get("state"),time.Now())
+ p,ok:=flow.store.take(binding,q.Get("state"),time.Now())
  if !ok{http.Error(w,"invalid login state",400);return}
- webCookie(w,webStateCookie,"",-1)
+ webCookie(w,flow.stateCookie,"",-1)
  if len(q["code"])!=1||len(q.Get("code"))==0||len(q.Get("code"))>4096||q.Has("error")||(q.Has("iss")&&(len(q["iss"])!=1||q.Get("iss")!=s.cfg.OAuthIssuer)){http.Error(w,"login denied",401);return}
  ctx,cancel:=context.WithTimeout(r.Context(),12*time.Second);defer cancel()
- token,err:=s.exchangeWebCode(ctx,q.Get("code"),p.verifier)
+ token,err:=s.exchangeBrowserCode(ctx,q.Get("code"),p.verifier,flow)
  if err!=nil{http.Error(w,"login exchange failed",401);return}
  claims,err:=s.introspect(ctx,webHTTPClient(),token)
  if err!=nil{http.Error(w,"identity service unavailable",503);return}
- now:=time.Now();valid,scoped:=claims.authorizedScope(s.webResource(),s.cfg.OAuthIssuer,webScope,now)
- if !valid||!scoped||!validSubject(claims.Subject){http.Error(w,"web access denied",403);return}
+ now:=time.Now();valid,scoped:=claims.authorizedScope(flow.resource,s.cfg.OAuthIssuer,flow.requiredScope,now)
+ if !valid||!scoped||!validSubject(claims.Subject)||(flow.admin&&!s.isNamedAdmin(claims.Subject)){http.Error(w,"web access denied",403);return}
  expiry:=time.Unix(claims.Expires,0);if cap:=now.Add(30*time.Minute);expiry.After(cap){expiry=cap}
  seconds:=int(expiry.Sub(now)/time.Second);if seconds<1{http.Error(w,"web access expired",403);return}
  key,err:=newSecret();if err!=nil{http.Error(w,"login unavailable",503);return}
- if old:=readWebCookie(r,webSessionCookie);old!=""{s.webSessions.remove(old)}
- if !s.webSessions.save(key,webSession{token:token,subject:claims.Subject,expires:expiry},now){http.Error(w,"session capacity reached",503);return}
- webCookie(w,webSessionCookie,key,seconds)
- http.Redirect(w,r,"/web",http.StatusSeeOther)
+ if old:=readWebCookie(r,flow.sessionCookie);old!=""{flow.store.remove(old)}
+ if !flow.store.save(key,webSession{token:token,subject:claims.Subject,expires:expiry},now){http.Error(w,"session capacity reached",503);return}
+ webCookie(w,flow.sessionCookie,key,seconds)
+ http.Redirect(w,r,flow.destination,http.StatusSeeOther)
 }
 // Revalidate the opaque browser session and current provider claims on every
 // authenticated request. Cookie auth never falls back to bearer auth.
-func(s *Server) authenticateWeb(w http.ResponseWriter,r *http.Request)(webSession,introspectionResponse,bool){
- key:=readWebCookie(r,webSessionCookie)
+func(s *Server) authenticateBrowser(w http.ResponseWriter,r *http.Request,flow browserFlow)(webSession,introspectionResponse,bool){
+ key:=readWebCookie(r,flow.sessionCookie)
  var empty introspectionResponse
  if key==""{http.Error(w,"sign in required",401);return webSession{},empty,false}
- session,ok:=s.webSessions.get(key,time.Now())
+ session,ok:=flow.store.get(key,time.Now())
  if !ok{http.Error(w,"sign in required",401);return webSession{},empty,false}
  claims,err:=s.introspect(r.Context(),webHTTPClient(),session.token)
  if err!=nil{http.Error(w,"identity service unavailable",503);return webSession{},empty,false}
- valid,scoped:=claims.authorizedScope(s.webResource(),s.cfg.OAuthIssuer,webScope,time.Now())
- if !valid||!scoped||!validSubject(claims.Subject)||claims.Subject!=session.subject{s.webSessions.remove(key);webCookie(w,webSessionCookie,"",-1);http.Error(w,"sign in required",401);return webSession{},empty,false}
- if _,ok:=s.webSessions.get(key,time.Now());!ok{http.Error(w,"sign in required",401);return webSession{},empty,false}
+ valid,scoped:=claims.authorizedScope(flow.resource,s.cfg.OAuthIssuer,flow.requiredScope,time.Now())
+ if !valid||!scoped||!validSubject(claims.Subject)||claims.Subject!=session.subject||(flow.admin&&!s.isNamedAdmin(claims.Subject)){flow.store.remove(key);webCookie(w,flow.sessionCookie,"",-1);http.Error(w,"sign in required",401);return webSession{},empty,false}
+ if _,ok:=flow.store.get(key,time.Now());!ok{http.Error(w,"sign in required",401);return webSession{},empty,false}
  return session,claims,true
 }
 func(s *Server) handleWebSession(w http.ResponseWriter,r *http.Request){
@@ -147,9 +171,9 @@ func(s *Server) handleWebSession(w http.ResponseWriter,r *http.Request){
  session,_,ok:=s.authenticateWeb(w,r);if !ok{return}
  writeJSON(w,200,map[string]any{"authenticated":true,"subject":session.subject,"expires_at":session.expires})
 }
-func(s *Server) handleWebLogout(w http.ResponseWriter,r *http.Request){
+func(s *Server) logoutBrowser(w http.ResponseWriter,r *http.Request,flow browserFlow){
  if r.Method!=http.MethodPost{w.Header().Set("Allow","POST");http.Error(w,"method not allowed",405);return}
  if !s.webOrigin(r){http.Error(w,"forbidden origin",403);return}
- s.webSessions.remove(readWebCookie(r,webSessionCookie));s.webSessions.cancel(readWebCookie(r,webStateCookie))
- webCookie(w,webSessionCookie,"",-1);webCookie(w,webStateCookie,"",-1);w.WriteHeader(204)
+ flow.store.remove(readWebCookie(r,flow.sessionCookie));flow.store.cancel(readWebCookie(r,flow.stateCookie))
+ webCookie(w,flow.sessionCookie,"",-1);webCookie(w,flow.stateCookie,"",-1);w.WriteHeader(204)
 }

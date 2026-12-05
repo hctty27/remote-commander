@@ -21,6 +21,8 @@ type Config struct {
 	WebTokenURL string
 	WebClientID string
 	WebClientSecret string
+	AdminWebClientID string
+	AdminWebClientSecret string
 	ApprovalReviewerSubjects []string
 	AdminSubjects []string
 	MCPAccessToken         string
@@ -43,6 +45,8 @@ func Load() (Config, error) {
 		WebTokenURL: strings.TrimSpace(os.Getenv("WEB_OAUTH_TOKEN_URL")),
 		WebClientID: strings.TrimSpace(os.Getenv("WEB_OAUTH_CLIENT_ID")),
 		WebClientSecret: os.Getenv("WEB_OAUTH_CLIENT_SECRET"),
+		AdminWebClientID: strings.TrimSpace(os.Getenv("ADMIN_WEB_OAUTH_CLIENT_ID")),
+		AdminWebClientSecret: os.Getenv("ADMIN_WEB_OAUTH_CLIENT_SECRET"),
 		ApprovalReviewerSubjects: strings.Fields(os.Getenv("APPROVAL_REVIEWER_SUBJECTS")),
 		AdminSubjects: strings.Fields(os.Getenv("ADMIN_OAUTH_SUBJECTS")),
 		MCPAccessToken:          strings.TrimSpace(os.Getenv("MCP_ACCESS_TOKEN")),
@@ -126,6 +130,9 @@ func (c Config) Validate() error {
 		for _,raw:=range []string{c.WebAuthorizationURL,c.WebTokenURL}{
 			u,e:=url.Parse(raw);if e!=nil||u.Scheme!="https"||u.Hostname()==""||u.User!=nil||u.Fragment!=""||u.RawQuery!=""||u.ForceQuery||u.Opaque!=""{return fmt.Errorf("web OAuth endpoints must be absolute HTTPS URLs without credentials, query or fragment")}
 		}
+	}
+	if c.AdminWebClientID!=""||c.AdminWebClientSecret!="" {
+		if c.WebClientID==""||c.AdminWebClientID==""||c.AdminWebClientSecret==""||c.AdminWebClientID==c.WebClientID||c.AdminWebClientID==c.OAuthClientID||len(c.AdminSubjects)==0{return fmt.Errorf("admin browser login requires web OAuth, named administrators and a separate confidential client")}
 	}
 	if c.Environment == "production" {
 		if publicURL.Scheme != "https" {
