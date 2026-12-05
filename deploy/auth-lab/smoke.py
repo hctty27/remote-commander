@@ -206,9 +206,10 @@ def authorize(password, resource=RESOURCE, callback=CALLBACK):
         if status in (400, 403):
             return None
         result = parse_qs(urlsplit(location).query)
+        require(not result.get("code"), "provider issued authorization code for unknown resource")
         require(status in (302, 303) and callback_matches(location, CALLBACK)
                 and result.get("state") == [state]
-                and result.get("error") == ["invalid_target"] and not result.get("code"),
+                and result.get("error") == ["invalid_target"],
                 "unknown resource was not rejected as invalid_target: " + classify(status, location, body))
         return None
     require(status in (302, 303) and callback_matches(location, CALLBACK),

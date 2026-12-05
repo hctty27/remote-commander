@@ -11,7 +11,7 @@ import (
 )
 
 func TestWebDeviceInventory(t *testing.T){
- cfg:=testConfig();cfg.PublicBaseURL="https://rc.example";cfg.OAuthIssuer="https://auth.example";cfg.WebClientID="web-client"
+ cfg:=testConfig();cfg.PublicBaseURL="https://rc.example";cfg.OAuthIssuer="https://auth.example.com";cfg.WebClientID="web-client"
  var inactive atomic.Bool
  provider:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   if err:=r.ParseForm();err!=nil{http.Error(w,"bad form",400);return}
