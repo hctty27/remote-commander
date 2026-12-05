@@ -18,7 +18,8 @@ func joinTreePath(base,name string)string{if base==""{return name};return base+"
 // Scan a bounded directory tree with no regex, unbounded recursion or output
 // snippets. The operator must keep the dedicated share free of untrusted writers.
 func scanSharedTree(directory,base,query,method string)(*protocol.SharedTree,error){
- if !(protocol.RPCRequest{ID:"00000000000000000000000000000000",Method:method,Name:base,Query:query}).Valid()||method==protocol.MethodTreeRead{return nil,os.ErrInvalid}
+ if method!=protocol.MethodTreeList&&method!=protocol.MethodTreeFind&&method!=protocol.MethodTreeSearch{return nil,os.ErrInvalid}
+ if !(protocol.RPCRequest{ID:"00000000000000000000000000000000",Method:method,Name:base,Query:query}).Valid(){return nil,os.ErrInvalid}
  result:=&protocol.SharedTree{Base:base,Entries:make([]protocol.TreeEntry,0)}
  deadline:=time.Now().Add(4*time.Second)
  queue:=[]string{base};visited:=0;textReads:=0
@@ -38,7 +39,9 @@ func scanSharedTree(directory,base,query,method string)(*protocol.SharedTree,err
   for _,e:=range entries{
    if time.Now().After(deadline){result.Truncated=true;break}
    name:=e.Name();child:=joinTreePath(path,name)
-   if !protocol.ValidSharedFileName(name)||!protocol.ValidTreePath(child,false)||(!e.IsDir()&&!e.Type().IsRegular())||!treeChildAllowed(dir,name,e.IsDir()){continue}
+   if !protocol.ValidSharedFileName(name)||(!e.IsDir()&&!e.Type().IsRegular()){continue}
+   if !protocol.ValidTreePath(child,false){result.Truncated=true;continue}
+   if !treeChildAllowed(dir,name,e.IsDir()){continue}
    if method!=protocol.MethodTreeList&&e.IsDir(){
     if strings.Count(child,"/")+1<protocol.MaxTreeDepth{queue=append(queue,child)}else{result.Truncated=true}
    }

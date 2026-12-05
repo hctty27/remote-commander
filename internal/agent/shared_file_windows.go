@@ -65,11 +65,13 @@ func openTreeDirectory(directory,path string)(*os.File,func(),error){
  rootInfo,err:=sharedWindowsInfo(root,true);if err!=nil{return fail(err)}
  current:=root
  parts:=strings.Split(strings.TrimPrefix(clean,rootPath),string(os.PathSeparator))
+ localParts:=len(parts)
  if path!=""{parts=append(parts,strings.Split(path,"/")...)}
- for _,part:=range parts{
+ for i,part:=range parts{
   next,e:=openSharedRelative(current,part,true);if e!=nil{return fail(e)}
   handles=append(handles,next)
   info,e:=sharedWindowsInfo(next,true);if e!=nil||info.VolumeSerialNumber!=rootInfo.VolumeSerialNumber{return fail(os.ErrInvalid)}
+  if i>=localParts&&info.FileAttributes&(windows.FILE_ATTRIBUTE_HIDDEN|windows.FILE_ATTRIBUTE_SYSTEM)!=0{return fail(os.ErrInvalid)}
   current=next
  }
  file:=os.NewFile(uintptr(current),"shared-tree-directory");if file==nil{return fail(os.ErrInvalid)}

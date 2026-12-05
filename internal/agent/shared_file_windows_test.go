@@ -38,6 +38,14 @@ func TestWindowsReadSharedText(t *testing.T){
   if err:=os.Symlink(outside,filepath.Join(dir,"link.txt"));err!=nil{t.Skipf("symlink creation not permitted: %v",err)}
   if _,err:=readSharedText(dir,"link.txt");err==nil{t.Fatal("file symlink accepted")}
  })
+ t.Run("hidden directory",func(t *testing.T){
+  hiddenDir:=filepath.Join(dir,"private");if err:=os.Mkdir(hiddenDir,0700);err!=nil{t.Fatal(err)}
+  if err:=os.WriteFile(filepath.Join(hiddenDir,"secret.txt"),[]byte("private"),0600);err!=nil{t.Fatal(err)}
+  name,err:=windows.UTF16PtrFromString(hiddenDir);if err!=nil{t.Fatal(err)}
+  if err=windows.SetFileAttributes(name,windows.FILE_ATTRIBUTE_HIDDEN);err!=nil{t.Fatal(err)}
+  if _,err:=readTreeText(dir,"private/secret.txt");err==nil{t.Fatal("hidden directory traversed")}
+  if _,err:=scanSharedTree(dir,"private","",protocol.MethodTreeList);err==nil{t.Fatal("hidden directory listed")}
+ })
  t.Run("junction",func(t *testing.T){
   junction:=filepath.Join(dir,"junction")
   if out,err:=exec.Command("cmd.exe","/d","/c","mklink","/J",junction,outsideDir).CombinedOutput();err!=nil{t.Fatalf("create junction: %v: %s",err,out)}
