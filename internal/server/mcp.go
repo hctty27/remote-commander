@@ -104,7 +104,7 @@ func (s *Server) newMCPHandler() http.Handler {
 		if err!=nil{return nil,nil,err}
 		return jsonToolResult(catalog)
 	})
-	mcp.AddTool(mcpServer,&mcp.Tool{Name:"read_shared_file",Description:"Read one UTF-8 text file of at most 8 KiB from a separately configured local Linux Agent directory. Requires OAuth files:read and device file:read grant. Single visible name only; no paths, links, special files or writes."},func(ctx context.Context,req *mcp.CallToolRequest,params *readSharedFileParams)(*mcp.CallToolResult,any,error){
+	mcp.AddTool(mcpServer,&mcp.Tool{Name:"read_shared_file",Description:"Read one UTF-8 text file of at most 8 KiB from a separately configured local Linux or Windows Agent directory. Requires OAuth files:read and device file:read grant. Single visible name only; no paths, links, special files or writes."},func(ctx context.Context,req *mcp.CallToolRequest,params *readSharedFileParams)(*mcp.CallToolResult,any,error){
   if params==nil{return nil,nil,fmt.Errorf("device_id and name are required")}
   file,err:=s.readSharedFile(ctx,params.DeviceID,params.Name);if err!=nil{return nil,nil,err};return jsonToolResult(file)
  })

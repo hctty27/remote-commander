@@ -98,7 +98,17 @@ func(r RPCResponse)Matches(method string)bool{
 
 // A single visible leaf name, never a path. Conservative portable spelling.
 func ValidSharedFileName(name string)bool{
- return ValidCatalogName(name)&&strings.TrimSpace(name)==name&&!strings.HasSuffix(name,".")&&!strings.ContainsAny(name,"<>\"|?*")
+ if !ValidCatalogName(name)||strings.TrimSpace(name)!=name||strings.HasSuffix(name,".")||strings.ContainsAny(name,"<>\"|?*"){return false}
+ // Windows device aliases are prohibited on every platform, including extensions.
+ stem,_,_:=strings.Cut(name,".")
+ stem=strings.ToUpper(strings.TrimRight(stem," "))
+ switch stem {case "CON","PRN","AUX","NUL","CONIN$","CONOUT$":return false}
+ for _,prefix:=range []string{"COM","LPT"}{
+  if suffix,ok:=strings.CutPrefix(stem,prefix);ok {
+   switch suffix {case "0","1","2","3","4","5","6","7","8","9","¹","²","³":return false}
+  }
+ }
+ return true
 }
 type SharedFile struct{ Name string `json:"name"`; Text string `json:"text"` }
 func ValidSharedText(text string)bool{
